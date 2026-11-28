@@ -66,6 +66,8 @@
 /** MMU slot 1: 0x2000-0x3FFF, one 8K Layer 2 page at a time. */
 #define L2_WINDOW ((u8 *)0x2000)
 
+#define TILEMAP_MAP_PAGE 14 /* Bank 7, lower 8 KiB. */
+
 static u8 slot1_mapped_page = 0xFF; /* none yet */
 
 /**
@@ -405,3 +407,68 @@ int atma_gfx_tile_set(u8 tile, const u8 *pixels)
 
     return 0;
 }
+
+void atma_gfx_tilemap_cell(i16 col, i16 row, u16 entry)
+{
+    i32 map_x = (i32)col + ATMA_TILEMAP_RING;
+    i32 map_y = (i32)row + ATMA_TILEMAP_RING;
+    u16 offset;
+
+    if (map_x < 0 || map_x >= ATMA_TILEMAP_W ||
+        map_y < 0 || map_y >= ATMA_TILEMAP_H) {
+        return;
+    }
+
+    offset = (u16)((map_y * ATMA_TILEMAP_W + map_x) * 2);
+    slot1_map(TILEMAP_MAP_PAGE);
+    L2_WINDOW[offset]     = (u8)(entry & 0xFF);
+    L2_WINDOW[offset + 1] = (u8)(entry >> 8);
+}
+
+void atma_gfx_tilemap_cells(i16 col, i16 row, u8 w, u8 h,
+                            const u16 *entries)
+{
+    u16 src_row;
+
+    if (!entries || !w || !h) return;
+
+    for (src_row = 0; src_row < h; ++src_row) {
+        i32 map_y = (i32)row + src_row + ATMA_TILEMAP_RING;
+        i32 map_x = (i32)col + ATMA_TILEMAP_RING;
+        i32 src_col = 0;
+        i32 count;
+        u16 offset;
+        u16 cell;
+        const u16 *src;
+        u8 *dst;
+
+        if (map_y < 0 || map_y >= ATMA_TILEMAP_H) continue;
+
+        /* Clip the left edge, advancing the source start. */
+        if (map_x < 0) {
+            src_col = -map_x;
+            map_x = 0;
+        }
+
+        if (map_x >= ATMA_TILEMAP_W || src_col >= w) continue;
+
+        count = (i32)w - src_col;
+        if (count > ATMA_TILEMAP_W - map_x)
+            count = ATMA_TILEMAP_W - map_x;
+        if (count <= 0) continue;
+
+        offset = (u16)((map_y * ATMA_TILEMAP_W + map_x) * 2);
+        slot1_map(TILEMAP_MAP_PAGE);
+        dst = L2_WINDOW + offset;
+
+        /* Keep the source stride equal to the original width, even when
+         * clipping removes cells from the left or right edge. */
+        src = entries + (u16)(src_row * w) + (u16)src_col;
+        for (cell = 0; cell < (u16)count; ++cell) {
+            u16 entry = src[cell];
+            dst[cell * 2]     = (u8)(entry & 0xFF);
+            dst[cell * 2 + 1] = (u8)(entry >> 8);
+        }
+    }
+}
+
