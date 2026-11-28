@@ -68,6 +68,15 @@
 
 #define TILEMAP_MAP_PAGE 14 /* Bank 7, lower 8 KiB. */
 
+#define ZXN_REG_TILEMAP_CONTROL 0x6B
+#define ZXN_REG_TILEMAP_TRANSPARENCY 0x4C
+#define ZXN_REG_TILEMAP_DEFAULT_ATTR 0x6C
+
+#define ATMA_TILEMAP_ENABLE       0x80
+#define ATMA_TILEMAP_256_TILES    0x00
+#define ATMA_TILEMAP_OVER_ULA     0x01
+#define ATMA_TILEMAP_40X32        0x00
+
 static u8 slot1_mapped_page = 0xFF; /* none yet */
 
 /**
@@ -472,3 +481,14 @@ void atma_gfx_tilemap_cells(i16 col, i16 row, u8 w, u8 h,
     }
 }
 
+void atma_gfx_tilemap_enable(u8 on)
+{
+    u8 control = ATMA_TILEMAP_256_TILES |
+                 ATMA_TILEMAP_OVER_ULA |
+                 ATMA_TILEMAP_40X32;
+
+    if (on)
+        control |= ATMA_TILEMAP_ENABLE;
+
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_CONTROL, control);
+}
