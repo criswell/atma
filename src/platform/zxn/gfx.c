@@ -387,3 +387,21 @@ int atma_gfx_pattern_set_indexed(u8 pattern, const u8 *pixels)
 
     return 0;
 }
+
+int atma_gfx_tile_set(u8 tile, const u8 *pixels)
+{
+    u16 offset;
+
+    if (!pixels) {
+        atma_log("zxn: tile upload requires pixel data");
+        return -1;
+    }
+
+    /* The 256 definitions occupy one 8K page in bank 5:
+     * tile N starts at byte N * 32. */
+    offset = (u16)((u16)tile * ATMA_TILE_BYTES);
+    slot1_map(10);
+    memcpy(L2_WINDOW + offset, pixels, ATMA_TILE_BYTES);
+
+    return 0;
+}
