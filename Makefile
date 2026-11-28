@@ -56,12 +56,13 @@ $(TARGET): $(SRCS)
 	$(CC) $(CFLAGS) $^ -startup=31 -create-app -subtype=nex -o $(BUILD)/$(GAME_NAME)
 endif
 
-# ZEsarUX (native Linux Next emulator) used by `make PLATFORM=zxn run`.
-# Looked up on PATH by name; override with ZESARUX=/path/to/zesarux.
-# NB: ZEsarUX loads its machine ROMs from the real binary's own directory,
-# so a name that resolves through a symlink into elsewhere can fail with
-# "Unable to open rom file tbblue_loader.rom". If that happens, point
-# ZESARUX at the real binary.
+# Emulator used by `make PLATFORM=zxn run`: EMU=mame (default; the wiki's
+# recommendation and the one whose layer rendering matches the hardware) or
+# EMU=zesarux. MAME runs the .nex through tools/mame_run.lua (see the file
+# comment for why a plain -snapshot load breaks the tilemap backend);
+# the .nex path is passed by environment variable because MAME's Lua has no
+# CLI args.
+MAME ?= mame
 ZESARUX ?= zesarux
 
 # Documentation pipeline. Doxygen reads the C sources and emits XML only;
@@ -88,12 +89,25 @@ ZENSICAL   ?= zensical
 run: $(TARGET)
 ifeq ($(PLATFORM),host)
 	./$(TARGET)
-else
+else ifeq ($(EMU),zesarux)
 	@command -v $(ZESARUX) >/dev/null 2>&1 || { \
 	  echo "ZEsarUX not found as '$(ZESARUX)'. Install it, or point at the binary:"; \
-	  echo "  make PLATFORM=zxn GAME_DIR=demo run ZESARUX=/path/to/zesarux"; \
+	  echo "  make PLATFORM=zxn GAME_DIR=demo run EMU=zesarux ZESARUX=/path/to/zesarux"; \
 	  exit 1; }
 	$(ZESARUX) --noconfigfile --machine TBBlue --tbblue-fast-boot-mode --allowturbotbbluerom --snap $(TARGET)
+else
+	@command -v $(MAME) >/dev/null 2>&1 || { \
+	  echo "MAME not found as '$(MAME)'. Install it (mame package, tbblue ROM set), or:"; \
+	  echo "  make PLATFORM=zxn GAME_DIR=demo run MAME=/path/to/mame"; \
+	  exit 1; }
+	@test -f tools/mame_run.lua || { echo "tools/mame_run.lua missing"; exit 1; }
+	# -window: the ini's `window 0` starts fullscreen. -mouseprovider none: the tbblue
+	# driver has real mouse ports (IPT_MOUSE_X/Y), so with the SDL provider MAME feeds
+	# the host pointer to the emulated Next and hides it; `none` leaves the cursor alone.
+	# -ui_mouse 0: no UI cursor either.
+	ATMA_NEX=$(abspath $(TARGET)) $(MAME) tbblue -window -sound none \
+	  -mouseprovider none -ui_mouse 0 \
+	  -autoboot_script tools/mame_run.lua
 endif
 docs: docs-api
 	@command -v $(ZENSICAL) >/dev/null 2>&1 || { \

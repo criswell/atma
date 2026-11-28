@@ -28,14 +28,14 @@
 
 #include "atma/engine.h"
 
-/* MMU slot 1 (0x4000-0x5FFF) is the engine's paging window, but before
+/* MMU slot 1 (0x2000-0x3FFF) is the engine's paging window, but before
  * atma_run() the engine has not paged anything: its cache starts
  * "unmapped", so the first atma_gfx_init() map write re-targets the
  * register and the window needs no restoring here. Classic bank 5 (the
  * ULA screen) is MMU page 10: 16K bank 5 = pages 10 and 11, bitmap plus
  * attributes live in the low 8K. */
 #define ULA_SCREEN_PAGE 10
-#define ULA_SCREEN      ((u8 *)0x4000)
+#define ULA_SCREEN      ((u8 *)0x2000)
 #define ULA_SCREEN_PAGE_BYTES 8192
 
 /* Tile ids used by the map below. */
