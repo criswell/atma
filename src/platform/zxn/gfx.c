@@ -66,11 +66,18 @@
 /** MMU slot 1: 0x2000-0x3FFF, one 8K Layer 2 page at a time. */
 #define L2_WINDOW ((u8 *)0x2000)
 
-#define TILEMAP_MAP_PAGE 14 /* Bank 7, lower 8 KiB. */
+#define TILEMAP_DEFS_PAGE 11 /* Bank 5 upper 8 KiB: NR 0x6F = 0x20. */
+#define TILEMAP_MAP_PAGE 14  /* Bank 7, lower 8 KiB: NR 0x6E = 0x80. */
 
 #define ZXN_REG_TILEMAP_CONTROL 0x6B
 #define ZXN_REG_TILEMAP_TRANSPARENCY 0x4C
 #define ZXN_REG_TILEMAP_DEFAULT_ATTR 0x6C
+#define ZXN_REG_TILEMAP_MAP_BASE 0x6E
+#define ZXN_REG_TILEMAP_DEFS_BASE 0x6F
+
+/** Tilemap first palette select (NR 0x43 bits 6-4 = 011) is not in
+ * z88dk's arch/zxn.h either. */
+#define RPC_SELECT_TILEMAP_PALETTE_0 0x30
 
 #define ATMA_TILEMAP_ENABLE       0x80
 #define ATMA_TILEMAP_256_TILES    0x00
@@ -160,6 +167,33 @@ void atma_gfx_init(void)
 
     /* Sprite transparency: boot value until the game's palette arrives. */
     ZXN_WRITE_REG(REG_SPRITE_TRANSPARENCY_INDEX, 0);
+
+    /* Tilemap: defs at bank 5 offset 0x2000 (page 11), map at bank 7 first
+     * half (page 14). Both selectors verified against the live fetch in
+     * ZEsarUX 2026-11-28, including NR 0x6E bit 7 and the 8K wrap. */
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_DEFS_BASE, 0x20);
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_MAP_BASE, 0x80);
+
+    /* Dot 0 of every tile is transparent, checked before the entry's
+     * palette offset joins the lookup; 0 is also what init zero-fills. */
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_TRANSPARENCY, 0);
+
+    /* Wherever every layer is transparent the fallback colour shows:
+     * black, so the pre-palette tilemap sits on a black backdrop. */
+    ZXN_WRITE_REG(REG_FALLBACK_COLOR, 0);
+
+    /* 40x32, 256 tiles, attributes in the map, tilemap over ULA, enabled.
+     * Init owns every bit of this register; enable() preserves them. */
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_CONTROL,
+                  ATMA_TILEMAP_ENABLE | ATMA_TILEMAP_OVER_ULA);
+
+    /* The engine-owned tile definitions and map start zeroed: un-uploaded
+     * tiles render blank, and the zeroed map shows tile 0 everywhere,
+     * which is all-transparent. Both live in slot 1's reach. */
+    slot1_map(TILEMAP_DEFS_PAGE);
+    memset(L2_WINDOW, 0, L2_PAGE_BYTES);
+    slot1_map(TILEMAP_MAP_PAGE);
+    memset(L2_WINDOW, 0, L2_PAGE_BYTES);
 
     /* Power-on palette: RGB332, the same table the host backend starts from,
      * so a game that sets no palette still looks identical on both. */
@@ -331,10 +365,14 @@ void atma_gfx_hline(u8 y, u8 color)
 
 void atma_gfx_palette_set(u8 index, u8 r, u8 g, u8 b)
 {
-    /* Layer 2 and sprites have separate 256-entry palettes on the Next; the
-     * engine exposes one table, so both get the entry. */
+    /* Layer 2, sprites and the tilemap have separate 256-entry palettes on
+     * the Next; the engine exposes one table, so all three get the entry.
+     * The tilemap's matters even while its layer is off: the entry's
+     * palette-offset nibble indexes this palette, and colors must be live
+     * the moment tilemap_enable turns the layer back on. */
     palette_entry(RPC_SELECT_LAYER_2_PALETTE_0, index, r, g, b);
     palette_entry(RPC_SELECT_SPRITES_PALETTE_0, index, r, g, b);
+    palette_entry(RPC_SELECT_TILEMAP_PALETTE_0, index, r, g, b);
 }
 
 void atma_gfx_sprite_set(u8 slot, i16 x, i16 y, u8 pattern, u8 flags)
@@ -411,7 +449,7 @@ int atma_gfx_tile_set(u8 tile, const u8 *pixels)
     /* The 256 definitions occupy one 8K page in bank 5:
      * tile N starts at byte N * 32. */
     offset = (u16)((u16)tile * ATMA_TILE_BYTES);
-    slot1_map(10);
+    slot1_map(TILEMAP_DEFS_PAGE);
     memcpy(L2_WINDOW + offset, pixels, ATMA_TILE_BYTES);
 
     return 0;
@@ -483,6 +521,10 @@ void atma_gfx_tilemap_cells(i16 col, i16 row, u8 w, u8 h,
 
 void atma_gfx_tilemap_enable(u8 on)
 {
+    /* Init owns every other bit of 0x6B (40x32, attributes in map, first
+     * palette, 256 tiles); this only flips the enable, leaving them as
+     * init set them. Reading first would also be fine, but nothing else
+     * writes this register, so the composed form is one write cheaper. */
     u8 control = ATMA_TILEMAP_256_TILES |
                  ATMA_TILEMAP_OVER_ULA |
                  ATMA_TILEMAP_40X32;
