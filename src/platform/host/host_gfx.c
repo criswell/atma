@@ -82,6 +82,9 @@ static u8 pattern_bytes[ATMA_MAX_PATTERNS_8BIT][ATMA_PATTERN_BYTES];
 static u8 pattern_live[ATMA_MAX_PATTERNS_8BIT];
 static u8 palette_dirty;
 
+/** Packed 8x8, 4bpp tile definitions, matching the ZXN's 256-tile store. */
+static u8 tile_defs[ATMA_MAX_TILES][ATMA_TILE_BYTES];
+
 /**
  * \brief The Next's RGB333 color space: 3 bits of red, 3 of green, 3 of
  *        blue (9-bit color, 512 distinct values).
@@ -186,6 +189,7 @@ void atma_gfx_init(void)
 
     palette_default();
     memset(sprites, 0, sizeof sprites);
+    memset(tile_defs, 0, sizeof tile_defs);
 
     window = SDL_CreateWindow("atma", pi->screen_w * SCALE_START,
                               pi->screen_h * SCALE_START,
