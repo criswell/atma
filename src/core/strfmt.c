@@ -16,7 +16,6 @@
  * zxn produce byte-identical output for the same bit pattern.
  */
 
-#include <stdarg.h>
 #include "atma/engine.h"
 
 /** Write cursor: end bounds the data region, len counts untruncated. */
