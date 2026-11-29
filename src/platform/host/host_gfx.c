@@ -575,3 +575,44 @@ void atma_gfx_tilemap_enable(u8 on)
 {
     tilemap_enabled = on != 0;
 }
+
+void atma_gfx_tilemap_cells(i16 col, i16 row, u8 w, u8 h, const u16 *entries)
+{
+    u16 src_row;
+
+    if (!entries || !w || !h) return;
+
+    for (src_row = 0; src_row < h; ++src_row) {
+        i32 map_y = (i32)row + src_row + ATMA_TILEMAP_RING;
+        i32 map_x = (i32)col + ATMA_TILEMAP_RING;
+        i32 src_col = 0;
+        i32 count;
+        u16 cell;
+        u16 dst_offset;
+        const u16 *src;
+
+        if (map_y < 0 || map_y >= ATMA_TILEMAP_H) continue;
+
+        /* Clip the left edge, advancing the source start by the same amount. */
+        if (map_x < 0) {
+            src_col = -map_x;
+            map_x = 0;
+        }
+
+        if (map_x >= ATMA_TILEMAP_W || src_col >= w) continue;
+
+        count = (i32)w - src_col;
+        if (count > ATMA_TILEMAP_W - map_x)
+            count = ATMA_TILEMAP_W - map_x;
+        if (count <= 0) continue;
+
+        /* Keep the source stride equal to the original width, even when
+         * clipping removes cells from the left or right edge. */
+        src = entries + (u16)(src_row * w) + (u16)src_col;
+        dst_offset = (u16)(map_y * ATMA_TILEMAP_W + map_x);
+
+        for (cell = 0; cell < (u16)count; ++cell) {
+            tilemap_entries[dst_offset + cell] = src[cell];
+        }
+    }
+}
