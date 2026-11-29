@@ -19,6 +19,9 @@
 --
 -- Banks 4 and 5 (8K pages 4, 5) are skipped by the wipe: the z88dk .nex ships exactly one
 -- 16K bank loaded there, and that is the running program.
+-- TODO: the .nex header carries a bitmap of which 16K banks it includes;
+-- skip exactly those instead of assuming banks 4/5, or a game that ships
+-- a data bank gets its data zeroed after load.
 
 local nex = os.getenv("ATMA_NEX")
 if not nex then

@@ -14,16 +14,20 @@
  *
  * - Layer 2 sits ABOVE the tilemap (priority S L U T in NR 0x15) and
  *   atma_gfx_init() leaves it filled with index 0, which the palette
- *   turns into opaque black. Writing NR 0x14 (global transparency
- *   colour) to 0 makes the cleared Layer 2 see-through so the tilemap
- *   below shows.
+ *   turns into opaque black. Both backends init Layer 2's global
+ *   transparency colour to 0 (NR 0x14 on zxn), making the cleared
+ *   Layer 2 see-through so the tilemap below shows.
  * - Transparent tile dots fall through the tilemap to the ULA, which
  *   after a .nex load still holds the browser's last screen. Before
  *   atma_run() the demo wipes classic bank 5 (the ULA screen) through
- *   the engine's MMU slot 1 window, so those dots show black.
+ *   the engine's MMU slot 1 window, so those dots show black. (Under
+ *   the MAME harness this is redundant, since tools/mame_run.lua wipes
+ *   RAM itself; on real hardware it is still needed.)
  *
  * The tile definitions, palette, and map setup use only the engine API.
- * ZXN-specific display preparation is isolated in prepare_display().
+ * ZXN-specific display preparation is isolated in prepare_display():
+ * after the backend took over global transparency, all that remains is
+ * the ULA screen wipe, which is demo setup, not engine concern.
  */
 
 #include "atma/engine.h"
@@ -160,9 +164,10 @@ static void on_update(void)
 }
 
 /*
- * Prepare ZXN layers so the demo's transparent tile pixels reveal black
- * and its opaque tile pixels can be seen through the cleared Layer 2.
- * Host display behavior belongs in the host graphics backend.
+ * Prepare ZXN display state the engine does not own. The global
+ * transparency write moved into the zxn backend's atma_gfx_init (host
+ * parity); all that remains is the ULA screen wipe, which is demo
+ * setup: the engine never touches the ULA screen.
  */
 static void prepare_display(void)
 {
@@ -171,10 +176,6 @@ static void prepare_display(void)
      * The engine's first tilemap mapping will select its own page later. */
     ZXN_WRITE_REG(REG_MMU1, ULA_SCREEN_PAGE);
     memset(ULA_SCREEN, 0, ULA_SCREEN_PAGE_BYTES);
-
-    /* Layer 2 is above the tilemap; make its cleared index-0 pixels
-     * transparent so the tilemap can show through. */
-    ZXN_WRITE_REG(REG_GLOBAL_TRANSPARENCY_COLOR, 0);
 #endif
 }
 

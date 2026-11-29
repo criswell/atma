@@ -168,6 +168,12 @@ void atma_gfx_init(void)
     /* Sprite transparency: boot value until the game's palette arrives. */
     ZXN_WRITE_REG(REG_SPRITE_TRANSPARENCY_INDEX, 0);
 
+    /* Global transparency colour 0 (NR 0x14): cleared Layer 2 pixels,
+     * which are index 0, become see-through so the tilemap below shows.
+     * The host backend inits the same way (global_transparency_color 0),
+     * so games see identical layer behaviour on both. */
+    ZXN_WRITE_REG(REG_GLOBAL_TRANSPARENCY_COLOR, 0);
+
     /* Tilemap: defs at bank 5 offset 0x2000 (page 11), map at bank 7 first
      * half (page 14). Both selectors verified against the live fetch in
      * ZEsarUX 2026-11-28, including NR 0x6E bit 7 and the 8K wrap. */

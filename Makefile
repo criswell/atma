@@ -49,7 +49,7 @@ else ifeq ($(PLATFORM),zxn)
 # directly, so no sprite library joins the link; the remaining planned
 # library is vt_sound, when the sound backend stops being a stub.
 CC      := zcc
-CFLAGS  := +zxn -vn -SO3 --opt-code-size -clib=sdcc_iy -Iinclude
+CFLAGS  := +zxn -vn -SO3 --opt-code-size -clib=sdcc_iy -Iinclude -DATMA_PLATFORM_ZXN
 TARGET  := $(BUILD)/$(GAME_NAME).nex
 $(TARGET): $(SRCS)
 	@mkdir -p $(BUILD)

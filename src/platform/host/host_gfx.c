@@ -283,6 +283,11 @@ void atma_gfx_init(void)
                                 ATMA_SCREEN_W, ATMA_SCREEN_H);
     if (!tilemap_tex) {
         SDL_Log("atma: could not create tilemap texture: %s", SDL_GetError());
+        /* Roll screen back too: begin_frame reports liveness off the
+         * screen texture, and a "live" run with no Layer 2 texture
+         * would render nothing while erroring every frame. */
+        SDL_DestroyTexture(screen);
+        screen = NULL;
         return;
     }
     SDL_SetTextureScaleMode(tilemap_tex, SDL_SCALEMODE_NEAREST);
@@ -342,6 +347,14 @@ void atma_gfx_end_frame(void)
     /* Palette edits take effect on the frame that draws with them, like
      * the Next resolving indices at render time. */
     palette_flush();
+
+    /* The bottom of the composite: where tilemap, Layer 2 and sprites
+     * are all transparent, the Next shows ULA-then-fallback-colour
+     * (init writes fallback black). Host equivalent: clear the frame
+     * target black before compositing, so transparent stacks show
+     * black every frame instead of last frame's leftovers. */
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
 
     /* ULA-equivalent content, if modeled. */
     if (tilemap_enabled) {
