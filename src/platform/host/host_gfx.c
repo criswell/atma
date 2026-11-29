@@ -85,6 +85,8 @@ static u8 palette_dirty;
 /** Packed 8x8, 4bpp tile definitions, matching the ZXN's 256-tile store. */
 static u8 tile_defs[ATMA_MAX_TILES][ATMA_TILE_BYTES];
 
+static u16 tilemap_entries[ATMA_TILEMAP_W * ATMA_TILEMAP_H];
+
 /**
  * \brief The Next's RGB333 color space: 3 bits of red, 3 of green, 3 of
  *        blue (9-bit color, 512 distinct values).
@@ -190,6 +192,7 @@ void atma_gfx_init(void)
     palette_default();
     memset(sprites, 0, sizeof sprites);
     memset(tile_defs, 0, sizeof tile_defs);
+    memset(tilemap_entries, 0, sizeof tilemap_entries);
 
     window = SDL_CreateWindow("atma", pi->screen_w * SCALE_START,
                               pi->screen_h * SCALE_START,
@@ -484,4 +487,17 @@ int atma_gfx_tile_set(u8 tile, const u8 *pixels)
      * each nibble against the current palette and the map cell's offset. */
     memcpy(tile_defs[tile], pixels, ATMA_TILE_BYTES);
     return 0;
+}
+
+void atma_gfx_tilemap_cell(i16 col, i16 row, u16 entry)
+{
+    i32 map_x = (i32)col + ATMA_TILEMAP_RING;
+    i32 map_y = (i32)row + ATMA_TILEMAP_RING;
+
+    if (map_x < 0 || map_x >= ATMA_TILEMAP_W ||
+        map_y < 0 || map_y >= ATMA_TILEMAP_H) {
+        return;
+    }
+
+    tilemap_entries[map_y * ATMA_TILEMAP_W + map_x] = entry;
 }
