@@ -84,10 +84,10 @@ static u8 palette_dirty;
 
 /** Packed 8x8, 4bpp tile definitions, matching the ZXN's 256-tile store. */
 static u8 tile_defs[ATMA_MAX_TILES][ATMA_TILE_BYTES];
-
 static u16 tilemap_entries[ATMA_TILEMAP_W * ATMA_TILEMAP_H];
-
 static u8 tilemap_enabled;
+static SDL_Texture *tilemap_tex;
+static u8 tilemap_rgba[ATMA_SCREEN_W * ATMA_SCREEN_H * 4];
 
 /**
  * \brief The Next's RGB333 color space: 3 bits of red, 3 of green, 3 of
@@ -187,6 +187,63 @@ static void palette_flush(void)
     l2_dirty = 1;
 }
 
+/** Draw the actual tilemap. Should not be called externally */
+static void tilemap_draw(void)
+{
+    int row, col, sy, sx;
+
+    if (!tilemap_tex) return;
+
+    for (row = 0; row < ATMA_TILEMAP_VISIBLE_H; ++row) {
+        for (col = 0; col < ATMA_TILEMAP_VISIBLE_W; ++col) {
+            u16 entry = tilemap_entries[
+                (row + ATMA_TILEMAP_RING) * ATMA_TILEMAP_W +
+                (col + ATMA_TILEMAP_RING)];
+            u8 tile = (u8)(entry & 0x00FF);
+            u8 palette_base = (u8)((entry >> 8) & 0x00F0);
+
+            for (sy = 0; sy < 8; ++sy) {
+                for (sx = 0; sx < 8; ++sx) {
+                    int dx = sx;
+                    int dy = sy;
+                    u8 packed = tile_defs[tile][sy * 4 + sx / 2];
+                    u8 dot = (sx & 1) ? (packed & 0x0F) : (packed >> 4);
+                    int x, y, pos;
+
+                    /* Transform source coordinates: rotate clockwise, then
+                     * apply the entry's mirror flags. */
+                    if (entry & ATMA_TILE_ROTATE) {
+                        dx = 7 - sy;
+                        dy = sx;
+                    }
+                    if (entry & ATMA_TILE_MIRROR_X) dx = 7 - dx;
+                    if (entry & ATMA_TILE_MIRROR_Y) dy = 7 - dy;
+
+                    x = col * 8 + dx;
+                    y = row * 8 + dy;
+                    pos = (y * ATMA_SCREEN_W + x) * 4;
+
+                    if (dot == 0) {
+                        tilemap_rgba[pos + 0] = 0;
+                        tilemap_rgba[pos + 1] = 0;
+                        tilemap_rgba[pos + 2] = 0;
+                        tilemap_rgba[pos + 3] = 0;
+                    } else {
+                        const SDL_Color *color = &palette[palette_base | dot];
+                        tilemap_rgba[pos + 0] = color->r;
+                        tilemap_rgba[pos + 1] = color->g;
+                        tilemap_rgba[pos + 2] = color->b;
+                        tilemap_rgba[pos + 3] = 255;
+                    }
+                }
+            }
+        }
+    }
+
+    SDL_UpdateTexture(tilemap_tex, NULL, tilemap_rgba, ATMA_SCREEN_W * 4);
+    SDL_RenderTexture(renderer, tilemap_tex, NULL, NULL);
+}
+
 void atma_gfx_init(void)
 {
     const atma_platform_info *pi = atma_platform_info_get();
@@ -269,6 +326,11 @@ void atma_gfx_end_frame(void)
     /* Palette edits take effect on the frame that draws with them, like
      * the Next resolving indices at render time. */
     palette_flush();
+
+    /* ULA-equivalent content, if modeled. */
+    if (tilemap_enabled) {
+        tilemap_draw();
+    }
 
     /* Layer 2 scanout: composite the background under the sprites. The
      * background persists in l2_vram across frames, so whatever the game
@@ -510,4 +572,3 @@ void atma_gfx_tilemap_enable(u8 on)
 {
     tilemap_enabled = on != 0;
 }
-

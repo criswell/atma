@@ -21,12 +21,16 @@
  *   after a .nex load still holds the browser's last screen. Before
  *   atma_run() the demo wipes classic bank 5 (the ULA screen) through
  *   the engine's MMU slot 1 window, so those dots show black.
+ *
+ * The tile definitions, palette, and map setup use only the engine API.
+ * ZXN-specific display preparation is isolated in prepare_display().
  */
 
+#include "atma/engine.h"
+
+#if defined(ATMA_PLATFORM_ZXN)
 #include <arch/zxn.h>
 #include <string.h>
-
-#include "atma/engine.h"
 
 /* MMU slot 1 (0x2000-0x3FFF) is the engine's paging window, but before
  * atma_run() the engine has not paged anything: its cache starts
@@ -37,6 +41,7 @@
 #define ULA_SCREEN_PAGE 10
 #define ULA_SCREEN      ((u8 *)0x2000)
 #define ULA_SCREEN_PAGE_BYTES 8192
+#endif
 
 /* Tile ids used by the map below. */
 #define T_SOLID_RED   1
