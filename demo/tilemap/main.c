@@ -159,7 +159,6 @@ static void on_update(void)
     if (atma_input_pressed() & ATMA_BTN_START) atma_quit();
 }
 
-#if defined(ATMA_PLATFORM_ZXN)
 /*
  * Prepare ZXN layers so the demo's transparent tile pixels reveal black
  * and its opaque tile pixels can be seen through the cleared Layer 2.
@@ -167,6 +166,7 @@ static void on_update(void)
  */
 static void prepare_display(void)
 {
+#if defined(ATMA_PLATFORM_ZXN)
     /* Before atma_run(), slot 1 is available for this one-time screen wipe.
      * The engine's first tilemap mapping will select its own page later. */
     ZXN_WRITE_REG(REG_MMU1, ULA_SCREEN_PAGE);
@@ -175,8 +175,8 @@ static void prepare_display(void)
     /* Layer 2 is above the tilemap; make its cleared index-0 pixels
      * transparent so the tilemap can show through. */
     ZXN_WRITE_REG(REG_GLOBAL_TRANSPARENCY_COLOR, 0);
-}
 #endif
+}
 
 static void on_init(void)
 {
@@ -272,13 +272,14 @@ static void on_init(void)
 
 int main(void)
 {
+#if defined(ATMA_PLATFORM_ZXN)
     /* Wipe the ULA screen (see the file comment) so transparent tile
      * dots show black instead of the browser's last frame. Runs before
      * atma_run(): the engine has not touched slot 1 yet, and its first
      * map write fixes the register afterwards. */
     ZXN_WRITE_REG(REG_MMU1, ULA_SCREEN_PAGE);
     memset(ULA_SCREEN, 0, ULA_SCREEN_PAGE_BYTES);
-
+#endif
     /* Field order: target_fps, cpu_speed, init, update, render,
      * shutdown (see atma_config in engine.h). */
     atma_config cfg = { 60, ATMA_CPU_FASTEST, on_init, on_update, 0, 0 };

@@ -68,6 +68,8 @@ static u16 pattern_h[ATMA_MAX_PATTERNS];
 static sprite_state sprites[ATMA_MAX_SPRITES];
 static SDL_Color palette[256];
 static u8 l2_dirty;
+/** Host emulation of ZXN's global transparency colour (NextReg 0x14). */
+static u8 global_transparency_color;
 
 /**
  * \brief Raw indexed bytes of every uploaded pattern, kept so the palette
@@ -163,7 +165,7 @@ static void l2_resolve(void)
         rgba[i * 4 + 0] = c->r;
         rgba[i * 4 + 1] = c->g;
         rgba[i * 4 + 2] = c->b;
-        rgba[i * 4 + 3] = 255;
+        rgba[i * 4 + 3] = l2_vram[i] == global_transparency_color ? 0 : 255;
     }
     SDL_UpdateTexture(l2_tex, NULL, rgba, ATMA_SCREEN_W * 4);
     l2_dirty = 0;
@@ -253,6 +255,7 @@ void atma_gfx_init(void)
     memset(tile_defs, 0, sizeof tile_defs);
     memset(tilemap_entries, 0, sizeof tilemap_entries);
 
+    global_transparency_color = 0;
     tilemap_enabled = 1;
 
     window = SDL_CreateWindow("atma", pi->screen_w * SCALE_START,
