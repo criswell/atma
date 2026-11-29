@@ -121,6 +121,49 @@ void atma_log(const char *msg);
  */
 void atma_log_backend(const char *msg);
 
+/**
+ * \name String formatting
+ * \brief A printf-subset formatter, sized for the 16K program bank.
+ *
+ * atma_strfmt covers the conversions retro games actually need:
+ * decimal, unsigned, hex, strings, chars, zero-padded widths.
+ * Anything printf offers beyond that (floats, precision, longs,
+ * justification) is deliberately absent: each adds library code the
+ * .nex cannot afford, and none appears in score/lives/time/coords
+ * rendering, the whole use case. Needs grow, the subset grows.
+ * @{
+ */
+
+/**
+ * \brief Format into a bounded buffer (snprintf-style).
+ *
+ * \param dst Destination buffer; always NUL-terminated if size > 0.
+ * \param size Buffer capacity including the NUL. Output is truncated
+ *        at size-1; pass 0 to measure nothing.
+ * \param fmt Subset format string: %% literal; %c, %s (NULL prints
+ *        "(null)" rather than crashing); %d signed 16-bit; %u, %x
+ *        unsigned 16-bit; optional zero-pad flag and width, e.g.
+ *        "%05u" for a 5-digit score. Width 1-2 digits, zero-fill only.
+ * \return The length the format would produce without truncation
+ *         (snprintf semantics), so callers can detect truncation.
+ *
+ * \note u16 values only: there is no long modifier. A score past
+ *       65535 is a design problem, not a formatting problem.
+ */
+u16 atma_strfmt(char *dst, u16 size, const char *fmt, ...);
+
+/**
+ * \brief atma_log with substitutions: atma_logf("lives %d", n).
+ *
+ * Formats into an engine-owned line buffer (96 bytes) and forwards
+ * through atma_log, so every backend sink gets it unchanged.
+ *
+ * \note Not reentrant, and not for ISRs: one shared line buffer.
+ * \param fmt Same subset as atma_strfmt.
+ */
+void atma_logf(const char *fmt, ...);
+
+/** @} */
 /** @} */
 
 #endif
