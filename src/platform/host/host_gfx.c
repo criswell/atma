@@ -87,6 +87,8 @@ static u8 tile_defs[ATMA_MAX_TILES][ATMA_TILE_BYTES];
 
 static u16 tilemap_entries[ATMA_TILEMAP_W * ATMA_TILEMAP_H];
 
+static u8 tilemap_enabled;
+
 /**
  * \brief The Next's RGB333 color space: 3 bits of red, 3 of green, 3 of
  *        blue (9-bit color, 512 distinct values).
@@ -193,6 +195,8 @@ void atma_gfx_init(void)
     memset(sprites, 0, sizeof sprites);
     memset(tile_defs, 0, sizeof tile_defs);
     memset(tilemap_entries, 0, sizeof tilemap_entries);
+
+    tilemap_enabled = 1;
 
     window = SDL_CreateWindow("atma", pi->screen_w * SCALE_START,
                               pi->screen_h * SCALE_START,
@@ -501,3 +505,9 @@ void atma_gfx_tilemap_cell(i16 col, i16 row, u16 entry)
 
     tilemap_entries[map_y * ATMA_TILEMAP_W + map_x] = entry;
 }
+
+void atma_gfx_tilemap_enable(u8 on)
+{
+    tilemap_enabled = on != 0;
+}
+
