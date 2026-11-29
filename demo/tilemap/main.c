@@ -159,6 +159,25 @@ static void on_update(void)
     if (atma_input_pressed() & ATMA_BTN_START) atma_quit();
 }
 
+#if defined(ATMA_PLATFORM_ZXN)
+/*
+ * Prepare ZXN layers so the demo's transparent tile pixels reveal black
+ * and its opaque tile pixels can be seen through the cleared Layer 2.
+ * Host display behavior belongs in the host graphics backend.
+ */
+static void prepare_display(void)
+{
+    /* Before atma_run(), slot 1 is available for this one-time screen wipe.
+     * The engine's first tilemap mapping will select its own page later. */
+    ZXN_WRITE_REG(REG_MMU1, ULA_SCREEN_PAGE);
+    memset(ULA_SCREEN, 0, ULA_SCREEN_PAGE_BYTES);
+
+    /* Layer 2 is above the tilemap; make its cleared index-0 pixels
+     * transparent so the tilemap can show through. */
+    ZXN_WRITE_REG(REG_GLOBAL_TRANSPARENCY_COLOR, 0);
+}
+#endif
+
 static void on_init(void)
 {
     u8 i;
