@@ -36,9 +36,17 @@ SRCS     := $(CORE) $(PLAT) $(GAME)
 
 ifeq ($(PLATFORM),host)
 # Native build: run and debug the same engine the retro targets will use.
+# SDL lookups are recursive (=) so they expand only when this recipe
+# runs; a parse-time := would run pkg-config for every make target
+# (test, docs), warning on machines without SDL and breaking `make test
+# PLATFORM=zxn`.
 CC      := gcc
-CFLAGS  := -std=c99 -Wall -Wextra -Iinclude -DATMA_PLATFORM_HOST $(shell pkg-config --cflags sdl3)
-LIBS    := $(shell pkg-config --libs sdl3)
+SDL_CFLAGS = $(shell pkg-config --cflags sdl3)
+SDL_LIBS = $(shell pkg-config --libs sdl3)
+# CFLAGS/LIBS are recursive too: a := here would expand $(SDL_*) at parse
+# time and drag the pkg-config calls back to every make run.
+CFLAGS  = -std=c99 -Wall -Wextra -Iinclude -DATMA_PLATFORM_HOST $(SDL_CFLAGS)
+LIBS    = $(SDL_LIBS)
 TARGET  := $(BUILD)/$(GAME_NAME)
 $(TARGET): $(SRCS)
 	@mkdir -p $(BUILD)
@@ -64,11 +72,15 @@ TEST_BIN := build/test/run_tests
 # seam, which no unit test under test/ needs. Its logic is tested via
 # the modules it calls.
 TEST_SRCS := tests/test_strfmt.c src/core/strfmt.c
+# The test gate is host-native by definition: always gcc, never the
+# PLATFORM-selected $(CC) (zcc would fail on a plain -o link).
+TEST_CC := gcc
 .PHONY: test
 test:
 	@mkdir -p build/test
-	$(CC) -std=c99 -Wall -Wextra -Iinclude -Itests $(TEST_SRCS) -o $(TEST_BIN)
+	$(TEST_CC) -std=c99 -Wall -Wextra -Iinclude -Itests $(TEST_SRCS) -o $(TEST_BIN)
 	$(TEST_BIN)
+
 # Emulator used by `make PLATFORM=zxn run`: EMU=mame (default; the wiki's
 # recommendation and the one whose layer rendering matches the hardware) or
 # EMU=zesarux. MAME runs the .nex through tools/mame_run.lua (see the file
