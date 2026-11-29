@@ -272,14 +272,7 @@ static void on_init(void)
 
 int main(void)
 {
-#if defined(ATMA_PLATFORM_ZXN)
-    /* Wipe the ULA screen (see the file comment) so transparent tile
-     * dots show black instead of the browser's last frame. Runs before
-     * atma_run(): the engine has not touched slot 1 yet, and its first
-     * map write fixes the register afterwards. */
-    ZXN_WRITE_REG(REG_MMU1, ULA_SCREEN_PAGE);
-    memset(ULA_SCREEN, 0, ULA_SCREEN_PAGE_BYTES);
-#endif
+    prepare_display();
     /* Field order: target_fps, cpu_speed, init, update, render,
      * shutdown (see atma_config in engine.h). */
     atma_config cfg = { 60, ATMA_CPU_FASTEST, on_init, on_update, 0, 0 };
