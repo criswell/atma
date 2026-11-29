@@ -168,6 +168,9 @@ u32 atma_gfx_caps(void)
             }
 
         caps_computed = 1;
+        atma_logf("zxn: core %u.%02u.%02u, blend caps %s",
+          major, minor, sub,
+          cached_caps ? "on" : "off");
     }
     return cached_caps;
 }

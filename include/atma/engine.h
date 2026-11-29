@@ -24,6 +24,7 @@
  * @{
  */
 
+#include <stdarg.h>
 #include "types.h"
 #include "platform.h"
 #include "input.h"
@@ -151,6 +152,21 @@ void atma_log_backend(const char *msg);
  *       65535 is a design problem, not a formatting problem.
  */
 u16 atma_strfmt(char *dst, u16 size, const char *fmt, ...);
+
+
+/** \brief atma_strfmt with a va_list, for wrappers over wrappers. */
+u16 atma_vstrfmt(char *dst, u16 size, const char *fmt, va_list ap);
+
+/**
+ * \brief atma_log with substitutions: atma_logf("lives %d", n).
+ *
+ * Formats into an engine-owned 96-byte line buffer and forwards through
+ * atma_log. Truncation at 95 characters is safe, not an error.
+ *
+ * \note Not reentrant: one shared line buffer. Never call from an ISR.
+ */
+void atma_logf(const char *fmt, ...);
+/** @} */
 
 /**
  * \brief atma_log with substitutions: atma_logf("lives %d", n).
