@@ -468,3 +468,16 @@ int atma_gfx_pattern_set_indexed(u8 pattern, const u8 *pixels)
     pattern_resolve(pattern);
     return 0;
 }
+
+int atma_gfx_tile_set(u8 tile, const u8 *pixels)
+{
+    if (!pixels) {
+        SDL_Log("atma: tile %u upload requires pixel data", (unsigned)tile);
+        return -1;
+    }
+
+    /* Preserve the ZXN's packed 4bpp tile format. The renderer can resolve
+     * each nibble against the current palette and the map cell's offset. */
+    memcpy(tile_defs[tile], pixels, ATMA_TILE_BYTES);
+    return 0;
+}
