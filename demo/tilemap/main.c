@@ -185,12 +185,6 @@ static void on_init(void)
     u8 row;
     u8 group;
 
-    /* Layer 2 above the tilemap must go see-through: it holds the
-     * engine's index-0 fill, and global transparency colour 0 makes
-     * those pixels fall through to the tilemap (palette entry 0 is
-     * black, which only matches NR 0x14 = 0). */
-    ZXN_WRITE_REG(REG_GLOBAL_TRANSPARENCY_COLOR, 0);
-
     /* Palette entries for tile pixels 1..8. Entry 8 is the gradient's
      * bottom shade; the default table already has it black, this makes
      * that explicit. */
