@@ -150,13 +150,27 @@ static void palette_entry(u8 control, u8 index, u8 r, u8 g, u8 b)
     ZXN_WRITE_REG(REG_PALETTE_VALUE_16, (u8)((b >> 5) & 1));
 }
 
+/**
+ * \brief Core version, read once through the nextreg port.
+ *
+ * NR 0x01: high nibble major, low nibble minor (e.g. 0x32 = core 3.2).
+ * NR 0x0E (REG_SUB_VERSION): the sub version, so 3.02.04 decodes as
+ * major 3, minor 2, sub 4.
+ */
+static void core_version(u8 *major, u8 *minor, u8 *sub)
+{
+    u8 mm = ZXN_READ_REG(REG_VERSION);
+    *major = (u8)(mm >> 4);
+    *minor = (u8)(mm & 0x0F);
+    *sub = ZXN_READ_REG(REG_SUB_VERSION);
+}
+
 u32 atma_gfx_caps(void)
 {
     if (!caps_computed) {
-        /* NR 0x01: high nibble major, low nibble minor. NR 0x0E: sub. */
-        u8 mm = core_version_mm();          /* IO_NEXTREG_REG/DAT, zxn.h:539-548 */
-        u8 major = mm >> 4, minor = mm & 0x0F;
-        u8 sub  = core_version_sub();
+        u8 major, minor, sub;
+
+        core_version(&major, &minor, &sub);
 
         /* Numeric tuple compare, never strings: 3.02.00 > 3.1.1 but
          * "3.02.00" < "3.1.1" lexicographically. Test vectors from the

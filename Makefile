@@ -56,6 +56,19 @@ $(TARGET): $(SRCS)
 	$(CC) $(CFLAGS) $^ -startup=31 -create-app -subtype=nex -o $(BUILD)/$(GAME_NAME)
 endif
 
+# Host-side unit tests (the test gate): pure logic modules compiled and
+# run natively, no SDL, no zxn. Rendering/behavior stays under the demo
+# gate; this catches logic regressions in CI. `make test` locally too.
+TEST_BIN := build/test/run_tests
+# engine.c is excluded: it owns the run loop and drags in the platform
+# seam, which no unit test under test/ needs. Its logic is tested via
+# the modules it calls.
+TEST_SRCS := tests/test_strfmt.c src/core/strfmt.c
+.PHONY: test
+test:
+	@mkdir -p build/test
+	$(CC) -std=c99 -Wall -Wextra -Iinclude -Itests $(TEST_SRCS) -o $(TEST_BIN)
+	$(TEST_BIN)
 # Emulator used by `make PLATFORM=zxn run`: EMU=mame (default; the wiki's
 # recommendation and the one whose layer rendering matches the hardware) or
 # EMU=zesarux. MAME runs the .nex through tools/mame_run.lua (see the file
