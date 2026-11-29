@@ -246,6 +246,18 @@ static void tilemap_draw(void)
     SDL_RenderTexture(renderer, tilemap_tex, NULL, NULL);
 }
 
+u32 atma_gfx_caps(void)
+{
+    /* TODO : Host blend is not implemented yet (roadmap step 9). For now, it
+     * is a constant return. Once implemented, the return becomes the bits that
+     * implementation delivers: the host contract is the zxn look (3-bit
+     * add-clamp on quantized indices), not SDL true-color ADD, so the bits
+     * follow the real pass, not SDL's blend modes. Until then 0 is the honest
+     * survey: everything unconditional (tilemap, sprites, Layer 2) carries
+     * no cap bit. */
+    return 0;
+}
+
 void atma_gfx_init(void)
 {
     const atma_platform_info *pi = atma_platform_info_get();

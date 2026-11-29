@@ -86,6 +86,9 @@
 
 static u8 slot1_mapped_page = 0xFF; /* none yet */
 
+static u8 caps_computed = 0;
+static u32 cached_caps = 0;
+
 /**
  * \brief Map absolute MMU page \p mmu_page into slot 1 (0x2000-0x3FFF),
  * skipping the register write when that page already sits there.
@@ -145,6 +148,28 @@ static void palette_entry(u8 control, u8 index, u8 r, u8 g, u8 b)
     ZXN_WRITE_REG(REG_PALETTE_VALUE_16,
                   (u8)(((r >> 5) << 5) | (((g >> 5) & 7) << 2) | ((b >> 6) & 3)));
     ZXN_WRITE_REG(REG_PALETTE_VALUE_16, (u8)((b >> 5) & 1));
+}
+
+u32 atma_gfx_caps(void)
+{
+    if (!caps_computed) {
+        /* NR 0x01: high nibble major, low nibble minor. NR 0x0E: sub. */
+        u8 mm = core_version_mm();          /* IO_NEXTREG_REG/DAT, zxn.h:539-548 */
+        u8 major = mm >> 4, minor = mm & 0x0F;
+        u8 sub  = core_version_sub();
+
+        /* Numeric tuple compare, never strings: 3.02.00 > 3.1.1 but
+         * "3.02.00" < "3.1.1" lexicographically. Test vectors from the
+         * roadmap ladder: (3,0,5) no; (3,1,1) yes; (3,2,0) yes. */
+        if (major > 3 || (major == 3 &&
+            (minor > 1 || (minor == 1 && sub >= 1))))
+            {
+                cached_caps = ATMA_GFX_CAP_BLEND_ADD | ATMA_GFX_CAP_BLEND_BIAS;
+            }
+
+        caps_computed = 1;
+    }
+    return cached_caps;
 }
 
 void atma_gfx_init(void)

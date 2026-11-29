@@ -97,6 +97,21 @@
 /** @} */
 
 /**
+ * \name Graphics capability bits
+ * \brief Features atma_gfx_caps() can report.
+ *
+ * A set bit means the mode works on this machine and is worth using.
+ * A clear bit means the blend entry point will not write hardware for
+ * that mode (it logs and does nothing). Bits exist only for features
+ * some legal runtime target lacks; features every target has (tilemap,
+ * sprites, Layer 2) get no bit, so games never gate on noise.
+ * @{
+ */
+#define ATMA_GFX_CAP_BLEND_ADD  0x01  /**< Layer blend ADD: 3-bit add, clamp at 7. */
+#define ATMA_GFX_CAP_BLEND_BIAS 0x02  /**< Layer blend BIAS: add then subtract 5, clamp. */
+/** @} */
+
+/**
  * \brief Pixel font type definition
  *
  * A font in the engine's text format, provided as game data (the engine
@@ -410,6 +425,43 @@ void atma_gfx_tilemap_cells(i16 col, i16 row, u8 w, u8 h,
  * \param on Nonzero enables the tilemap; zero disables it.
  */
 void atma_gfx_tilemap_enable(u8 on);
+
+/**
+ * \brief Survey this machine's display features, once.
+ *
+ * Returns a bitmask of ATMA_GFX_CAP_* bits. The value is fixed by the
+ * machine, not by init state: callable at any time, stable for the
+ * process lifetime, and orthogonal to atma_gfx_begin_frame() liveness
+ * (a host whose window failed still reports a host's features; the run
+ * simply ends before they matter).
+ *
+ * Branch once, at init, and cache the decision. The per-frame test of
+ * the cached flag is free; what must never happen is calling caps()
+ * inside draw code:
+ *
+ * \code
+ * static u8 smoke_blended;
+ * void on_init(void) {
+ *     smoke_blended = (atma_gfx_caps() & ATMA_GFX_CAP_BLEND_BIAS) != 0;
+ * }
+ * \endcode
+ *
+ * Why a runtime survey: "the Next" is not one machine. Blend behaviour
+ * changed at core 3.1.1, and one .nex runs on cores old and new plus
+ * emulators of varying fidelity. The zxn backend reads the core version
+ * (NR 0x01 major.minor, NR 0x0E sub) and sets the blend bits when the
+ * version is 3.1.1 or later; the core registers are the only source of
+ * truth, so a lagging emulator degrades onto the game's fallback path
+ * by itself. The host backend's bits are a constant matching exactly
+ * what its blend implementation does.
+ *
+ * This is the capability side of the cpu_speed contract: cpu_speed is a
+ * request the hardware can silently absorb (an ignored request still
+ * draws the right picture), while blend is a capability the game must
+ * route around (an ignored blend draws the wrong picture). The engine
+ * answers the question; the game picks its path.
+ */
+u32 atma_gfx_caps(void);
 
 /** @} */
 
