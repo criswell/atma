@@ -277,6 +277,17 @@ void atma_gfx_init(void)
                 pi->screen_w, pi->screen_h, SDL_GetError());
         return;
     }
+
+    tilemap_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
+                                SDL_TEXTUREACCESS_STREAMING,
+                                ATMA_SCREEN_W, ATMA_SCREEN_H);
+    if (!tilemap_tex) {
+        SDL_Log("atma: could not create tilemap texture: %s", SDL_GetError());
+        return;
+    }
+    SDL_SetTextureScaleMode(tilemap_tex, SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureBlendMode(tilemap_tex, SDL_BLENDMODE_BLEND);
+
     SDL_SetTextureScaleMode(screen, SDL_SCALEMODE_NEAREST);
     l2_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
                                SDL_TEXTUREACCESS_STREAMING,
@@ -298,6 +309,8 @@ void atma_gfx_shutdown(void)
         if (patterns[i]) SDL_DestroyTexture(patterns[i]);
         patterns[i] = NULL;
     }
+    if (tilemap_tex) SDL_DestroyTexture(tilemap_tex);
+    tilemap_tex = NULL;
     memset(pattern_live, 0, sizeof pattern_live);
     if (screen) SDL_DestroyTexture(screen);
     screen = NULL;
@@ -340,7 +353,7 @@ void atma_gfx_end_frame(void)
      * painted last (whenever it painted it) is what shows here; sprites
      * with byte 0 transparent let it through, the rest cover it. */
     if (l2_dirty) l2_resolve();
-    SDL_SetTextureBlendMode(l2_tex, SDL_BLENDMODE_NONE);
+    SDL_SetTextureBlendMode(l2_tex, SDL_BLENDMODE_BLEND);
     SDL_RenderTexture(renderer, l2_tex, NULL, NULL);
 
     for (i = 0; i < ATMA_MAX_SPRITES; ++i) {
