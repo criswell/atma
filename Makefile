@@ -104,9 +104,9 @@ else
 	# -window: the ini's `window 0` starts fullscreen. -mouseprovider none: the tbblue
 	# driver has real mouse ports (IPT_MOUSE_X/Y), so with the SDL provider MAME feeds
 	# the host pointer to the emulated Next and hides it; `none` leaves the cursor alone.
-	# -ui_mouse 0: no UI cursor either.
+	# -noui_mouse: no UI cursor either (booleans are negated, they take no value).
 	ATMA_NEX=$(abspath $(TARGET)) $(MAME) tbblue -window -sound none \
-	  -mouseprovider none -ui_mouse 0 \
+	  -mouseprovider none -noui_mouse \
 	  -autoboot_script tools/mame_run.lua
 endif
 docs: docs-api
