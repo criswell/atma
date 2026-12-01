@@ -201,12 +201,18 @@ void atma_gfx_hline(u8 y, u8 color);
  * usable entries. Sprite pixels holding value 0 draw transparent on every
  * backend (alpha 0 on the host; the Next's sprite transparency index
  * register, written 0 in atma_gfx_init), and so do tilemap dot 0 and
- * cleared Layer 2 pixels. Layer 2 is why the entry is reserved rather
- * than recolorable: on the Next its transparency is by colour (NextReg
- * 0x14, loaded from entry 0), so painting entry 0 would make cleared
- * Layer 2 pixels opaque there while the host kept them transparent. Set
- * the palette before drawing anything that depends on it (call from the
- * game's init callback).
+ * cleared Layer 2 pixels. Layer 2 is the one keyed differently, and every
+ * backend keys it the same way: on the Next its transparency is by colour
+ * (NextReg 0x14, loaded from entry 0), and the host composite compares
+ * the resolved colour against that same key. An entry that quantizes to
+ * black (all three RGB333 levels zero) therefore draws transparent on
+ * Layer 2 on every backend, not just index 0: that is the hardware's
+ * rule, and opaque black is unreachable on Layer 2, so keep near-black
+ * art at least one level above zero. Entry 0 stays reserved so the key
+ * can never move: recoloring it would leave sprites and the tilemap
+ * transparent (they key on the index) while every cleared Layer 2 pixel
+ * turned opaque. Set the palette before drawing anything that depends on
+ * it (call from the game's init callback).
  *
  * Entries are live state, not upload-time constants: changing one recolors
  * every drawn pixel that references the index, sprites included, on the
