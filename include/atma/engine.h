@@ -160,17 +160,6 @@ u16 atma_vstrfmt(char *dst, u16 size, const char *fmt, va_list ap);
 /**
  * \brief atma_log with substitutions: atma_logf("lives %d", n).
  *
- * Formats into an engine-owned 96-byte line buffer and forwards through
- * atma_log. Truncation at 95 characters is safe, not an error.
- *
- * \note Not reentrant: one shared line buffer. Never call from an ISR.
- */
-void atma_logf(const char *fmt, ...);
-/** @} */
-
-/**
- * \brief atma_log with substitutions: atma_logf("lives %d", n).
- *
  * Formats into an engine-owned line buffer (96 bytes) and forwards
  * through atma_log, so every backend sink gets it unchanged.
  *

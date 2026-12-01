@@ -154,8 +154,9 @@ static void pattern_resolve(u8 pattern)
  *
  * Runs when the palette changed or the VRAM was written this frame; one
  * 256x192 pass per scanout at most, like the Next resolving Layer 2 during
- * display fetch. Every byte is opaque: Layer 2 has no transparency, that
- * belongs to the sprite layer above it.
+ * display fetch. Pixels holding the key (index 0, the host image of the
+ * Next's NR 0x14 global transparency colour) resolve alpha 0 so the layers
+ * below show through; every other byte is opaque.
  */
 static void l2_resolve(void)
 {
@@ -397,6 +398,14 @@ void atma_gfx_init(void)
                                pi->screen_w, pi->screen_h);
     if (!l2_tex) {
         SDL_Log("atma: could not create Layer 2 texture: %s", SDL_GetError());
+        /* Roll the earlier textures back, like the tilemap branch above:
+         * begin_frame reports liveness off the screen texture, and a
+         * "live" run with no Layer 2 texture would render nothing while
+         * erroring every frame. */
+        SDL_DestroyTexture(tilemap_tex);
+        tilemap_tex = NULL;
+        SDL_DestroyTexture(screen);
+        screen = NULL;
         return;
     }
     SDL_SetTextureScaleMode(l2_tex, SDL_SCALEMODE_NEAREST);
@@ -514,6 +523,10 @@ void atma_gfx_clear(u8 color)
 
 void atma_gfx_pixel(i16 x, i16 y, u8 color)
 {
+    /* Clip negatives before the array index, mirroring the zxn backend's
+     * clip-before-unsigned guard: a negative coordinate would otherwise
+     * index below l2_vram and corrupt whatever static sits there. */
+    if (x < 0 || y < 0) return;
     if (!l2_tex || y >= ATMA_SCREEN_H || x >= ATMA_SCREEN_W) return;
     memset(&l2_vram[y * ATMA_SCREEN_W + x], color, 1);
     l2_dirty = 1;
