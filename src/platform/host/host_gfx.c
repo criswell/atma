@@ -90,6 +90,9 @@ static u16 tilemap_entries[ATMA_TILEMAP_W * ATMA_TILEMAP_H];
 static u8 tilemap_enabled;
 static SDL_Texture *tilemap_tex;
 static u8 tilemap_rgba[ATMA_SCREEN_W * ATMA_SCREEN_H * 4];
+/** Active ATMA_BLEND_* mode: OFF composites textures on the GPU stack,
+ *  ADD/BIAS run blend_resolve()'s CPU pass instead. */
+static u8 layer_blend_mode;
 
 /**
  * \brief The Next's RGB333 color space: 3 bits of red, 3 of green, 3 of
@@ -167,6 +170,72 @@ static void l2_resolve(void)
         rgba[i * 4 + 2] = c->b;
         rgba[i * 4 + 3] = l2_vram[i] == global_transparency_color ? 0 : 255;
     }
+    SDL_UpdateTexture(l2_tex, NULL, rgba, ATMA_SCREEN_W * 4);
+    l2_dirty = 0;
+}
+
+/**
+ * \brief Recover the 3-bit level from an 8-bit channel that
+ *        palette_quantize expanded.
+ */
+static u8 level3(u8 c)
+{
+    return (u8)((c * 7 + 127) / 255);
+}
+
+/**
+ * \brief Composite the tilemap under Layer 2 with the zxn's blend math
+ *        and resolve the result into l2_tex.
+ *
+ * ADD adds the two layers' 3-bit levels and clamps at 7; BIAS subtracts 5
+ * after the add (level 5 neutral, shading both ways). Where either layer
+ * is transparent the other shows unchanged (core 3.1.1 behaviour); where
+ * both are, the fallback colour shows (black, via the frame clear). One
+ * 256x192 CPU pass per frame, the same cost class as l2_resolve. This is
+ * the host's whole blend implementation: the zxn look in exact 3-bit
+ * math, not SDL's blend modes.
+ */
+static void blend_resolve(void)
+{
+    u8 rgba[ATMA_SCREEN_W * ATMA_SCREEN_H * 4];
+    const int bias = (layer_blend_mode == ATMA_BLEND_BIAS) ? 5 : 0;
+    int i;
+
+    for (i = 0; i < ATMA_SCREEN_W * ATMA_SCREEN_H; ++i) {
+        const SDL_Color *l2c = &palette[l2_vram[i]];
+        const u8 l2ch[3] = { l2c->r, l2c->g, l2c->b };
+        const u8 *tm = &tilemap_rgba[i * 4];
+        const u8 l2_opaque = l2_vram[i] != global_transparency_color;
+        const u8 tm_alpha = tilemap_enabled ? tm[3] : 0;
+        u8 *out = &rgba[i * 4];
+        int ch;
+
+        if (l2_opaque && tm_alpha) {
+            for (ch = 0; ch < 3; ++ch) {
+                int level = level3(l2ch[ch]) + level3(tm[ch]) - bias;
+                if (level > 7) level = 7;
+                if (level < 0) level = 0;
+                out[ch] = (u8)(level * 255 / 7);
+            }
+            out[3] = 255;
+        } else if (l2_opaque) {
+            out[0] = l2ch[0];
+            out[1] = l2ch[1];
+            out[2] = l2ch[2];
+            out[3] = 255;
+        } else if (tm_alpha) {
+            out[0] = tm[0];
+            out[1] = tm[1];
+            out[2] = tm[2];
+            out[3] = 255;
+        } else {
+            out[0] = 0;
+            out[1] = 0;
+            out[2] = 0;
+            out[3] = 0;
+        }
+    }
+
     SDL_UpdateTexture(l2_tex, NULL, rgba, ATMA_SCREEN_W * 4);
     l2_dirty = 0;
 }
