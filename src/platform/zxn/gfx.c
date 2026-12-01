@@ -79,6 +79,16 @@
  * z88dk's arch/zxn.h either. */
 #define RPC_SELECT_TILEMAP_PALETTE_0 0x30
 
+/* Blend values on reg 0x15's bits 4-2: the layer-priority field read as
+ * 6 (110) and 7 (111), cores 3.1.1+. z88dk names only priorities 0-5. */
+#define RSLS_BLEND_ADD  0x18 /* 110: U + L per channel, clamp at 7. */
+#define RSLS_BLEND_BIAS 0x1C /* 111: U + L - 5, clamp at 7; level 5 neutral. */
+
+/* 0x68 (REG_ULA_CONTROL) bits 6-5, the blend source selector. z88dk names
+ * the four values (RUC_ULA_AS_BLEND_COLOR .. RUC_TILEMAP_AS_BLEND_COLOR)
+ * but not the mask. */
+#define RUC_BLEND_SRC_MASK 0x60
+
 #define ATMA_TILEMAP_ENABLE       0x80
 #define ATMA_TILEMAP_256_TILES    0x00
 #define ATMA_TILEMAP_OVER_ULA     0x01
@@ -189,6 +199,64 @@ u32 atma_gfx_caps(void)
     return cached_caps;
 }
 
+/**
+ * \brief The one owner of NextReg 0x15: sprites enable + layer order +
+ *        blend bits, written together so blend composes with sprites and
+ *        never clobbers them.
+ *
+ * \param blend_field The whole bits-4-2 field: 0 = plain SLU priority,
+ *        RSLS_BLEND_* for the blend modes (6/7, cores 3.1.1+).
+ */
+static void sprite_layers_write(u8 blend_field)
+{
+    /* Sprite layer on, sprites over Layer 2 over ULA, sprites over border. */
+    ZXN_WRITE_REG(REG_SPRITE_LAYER_SYSTEM,
+                  RSLS_SPRITES_VISIBLE | RSLS_SPRITES_OVER_BORDER |
+                  RSLS_LAYER_PRIORITY_SLU | blend_field);
+}
+
+void atma_gfx_layer_blend(u8 mode)
+{
+    u8 field;
+
+    switch (mode) {
+    case ATMA_BLEND_OFF:  field = 0;               break;
+    case ATMA_BLEND_ADD:  field = RSLS_BLEND_ADD;  break;
+    case ATMA_BLEND_BIAS: field = RSLS_BLEND_BIAS; break;
+    default:
+        atma_log("zxn: unknown blend mode");
+        return;
+    }
+
+    /* Degrade like cpu_speed: cores older than 3.1.1 lack the blend
+     * values. The game's caps() branch at init routes around this; the
+     * refusal here keeps an out-of-contract call from half-applying. */
+    if (mode != ATMA_BLEND_OFF &&
+        !(atma_gfx_caps() & (mode == ATMA_BLEND_ADD
+                                ? ATMA_GFX_CAP_BLEND_ADD
+                                : ATMA_GFX_CAP_BLEND_BIAS))) {
+        atma_log("zxn: core lacks that blend mode, ignoring");
+        return;
+    }
+
+    sprite_layers_write(field);
+
+    if (field) {
+        /* Blend source: the tilemap, always (0x68 bits 6-5 = 11; 00 ULA,
+         * 01 blending off, 10 ULA+tilemap mix). Read-modify-write: the
+         * register's other bits (ULA+, stencil, half-pixel scroll) belong
+         * to features the engine never touches. */
+        ZXN_WRITE_REG(REG_ULA_CONTROL,
+                      (u8)((ZXN_READ_REG(REG_ULA_CONTROL)
+                            & ~RUC_BLEND_SRC_MASK)
+                           | RUC_TILEMAP_AS_BLEND_COLOR));
+
+        /* Wherever U and L are both transparent the fallback colour
+         * shows: black, written here too so the mode is self-contained. */
+        ZXN_WRITE_REG(REG_FALLBACK_COLOR, 0);
+    }
+}
+
 void atma_gfx_init(void)
 {
     u16 i;
@@ -202,10 +270,9 @@ void atma_gfx_init(void)
     /* 256x192 8bpp Layer 2, enabled, drawn over the ULA. */
     ZXN_WRITE_REG(ZXN_REG_LAYER2_CONTROL, L2_ENABLE);
 
-    /* Sprite layer on, sprites over Layer 2 over ULA, sprites over border. */
-    ZXN_WRITE_REG(REG_SPRITE_LAYER_SYSTEM,
-                  RSLS_SPRITES_VISIBLE | RSLS_SPRITES_OVER_BORDER |
-                  RSLS_LAYER_PRIORITY_SLU);
+    /* Sprite layer on, blend off (plain SLU priority): the one 0x15
+     * owner, so a later layer_blend composes instead of clobbering. */
+    sprite_layers_write(0);
 
     /* Sprite transparency: boot value until the game's palette arrives. */
     ZXN_WRITE_REG(REG_SPRITE_TRANSPARENCY_INDEX, 0);
