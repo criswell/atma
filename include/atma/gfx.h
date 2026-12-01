@@ -195,19 +195,24 @@ void atma_gfx_hline(u8 y, u8 color);
  * arrive as ordinary 8-bit values and are quantized by the engine to the
  * Next's 9-bit RGB333 space (top 3 bits of red, 3 of green, 3 of blue), on
  * every backend: the host is not more capable than the Next, so the window
- * shows byte-for-byte what the hardware shows. Entry 0 is the transparent
- * color for sprites, and transparency is by index: each backend is set up
- * so index 0 itself draws transparent (alpha 0 on the host; the Next's
- * sprite transparency index register, written 0 in atma_gfx_init),
- * leaving entry 0's RGB free for any value. Set the palette before
- * drawing anything that depends on it (call from the game's init
- * callback).
+ * shows byte-for-byte what the hardware shows. Entry 0 is the
+ * transparency key, and the engine owns it: init writes it once (black)
+ * and this function refuses index 0 (logs, changes nothing), leaving 255
+ * usable entries. Sprite pixels holding value 0 draw transparent on every
+ * backend (alpha 0 on the host; the Next's sprite transparency index
+ * register, written 0 in atma_gfx_init), and so do tilemap dot 0 and
+ * cleared Layer 2 pixels. Layer 2 is why the entry is reserved rather
+ * than recolorable: on the Next its transparency is by colour (NextReg
+ * 0x14, loaded from entry 0), so painting entry 0 would make cleared
+ * Layer 2 pixels opaque there while the host kept them transparent. Set
+ * the palette before drawing anything that depends on it (call from the
+ * game's init callback).
  *
  * Entries are live state, not upload-time constants: changing one recolors
  * every drawn pixel that references the index, sprites included, on the
  * next frame, on every platform. Palette animation is therefore portable.
  *
- * \param index Palette slot, 0..255.
+ * \param index Palette slot, 1..255 (0 is refused: the transparency key).
  * \param r Red channel, 8-bit.
  * \param g Green channel, 8-bit.
  * \param b Blue channel, 8-bit.

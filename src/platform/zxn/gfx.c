@@ -213,12 +213,12 @@ void atma_gfx_init(void)
     /* Global transparency colour 0 (NR 0x14): cleared Layer 2 pixels,
      * which are index 0, become see-through so the tilemap below shows.
      * The host backend inits the same way (global_transparency_color 0),
-     * so games see identical layer behaviour on both. */
+     * so games see identical layer behaviour on both. Palette entry 0 is
+     * forced black below to match, and palette_set refuses to recolor it. */
     ZXN_WRITE_REG(REG_GLOBAL_TRANSPARENCY_COLOR, 0);
 
     /* Tilemap: defs at bank 5 offset 0x2000 (page 11), map at bank 7 first
-     * half (page 14). Both selectors verified against the live fetch in
-     * ZEsarUX 2026-11-28, including NR 0x6E bit 7 and the 8K wrap. */
+     * half (page 14). */
     ZXN_WRITE_REG(ZXN_REG_TILEMAP_DEFS_BASE, 0x20);
     ZXN_WRITE_REG(ZXN_REG_TILEMAP_MAP_BASE, 0x80);
 
@@ -244,8 +244,13 @@ void atma_gfx_init(void)
     memset(L2_WINDOW, 0, L2_PAGE_BYTES);
 
     /* Power-on palette: RGB332, the same table the host backend starts from,
-     * so a game that sets no palette still looks identical on both. */
-    for (i = 0; i < 256; ++i) {
+     * so a game that sets no palette still looks identical on both. Entry 0
+     * goes through the internal writer, not the public API: init owns it,
+     * black, matching the NR 0x14 key written above. */
+    palette_entry(RPC_SELECT_LAYER_2_PALETTE_0, 0, 0, 0, 0);
+    palette_entry(RPC_SELECT_SPRITES_PALETTE_0, 0, 0, 0, 0);
+    palette_entry(RPC_SELECT_TILEMAP_PALETTE_0, 0, 0, 0, 0);
+    for (i = 1; i < 256; ++i) {
         atma_gfx_palette_set((u8)i,
                              (u8)(((i >> 5) & 7) * 255 / 7),
                              (u8)(((i >> 2) & 7) * 255 / 7),
@@ -413,6 +418,16 @@ void atma_gfx_hline(u8 y, u8 color)
 
 void atma_gfx_palette_set(u8 index, u8 r, u8 g, u8 b)
 {
+    /* Entry 0 is the transparency key and the engine owns it: sprites and
+     * the tilemap key on index 0 (regs 0x4B/0x4C), and Layer 2 keys on the
+     * colour (NR 0x14) that init loaded from entry 0. Recoloring it would
+     * make cleared Layer 2 pixels opaque here while the host kept them
+     * transparent. Init forces it black through palette_entry directly. */
+    if (index == 0) {
+        atma_log("zxn: palette entry 0 is reserved (transparency key)");
+        return;
+    }
+
     /* Layer 2, sprites and the tilemap have separate 256-entry palettes on
      * the Next; the engine exposes one table, so all three get the entry.
      * The tilemap's matters even while its layer is off: the entry's

@@ -536,6 +536,12 @@ void atma_gfx_sprite_hide(u8 slot)
 
 void atma_gfx_palette_set(u8 index, u8 r, u8 g, u8 b)
 {
+    /* Entry 0 is the transparency key and engine-owned (see gfx.h);
+     * refusing it here too keeps the failure identical on both backends. */
+    if (index == 0) {
+        SDL_Log("atma: palette entry 0 is reserved (transparency key)");
+        return;
+    }
     palette[index] = palette_quantize(r, g, b);
     /* Patterns hold indices, not colors: re-resolve them against the new
      * entry before the next frame draws. Host parity with the Next, where

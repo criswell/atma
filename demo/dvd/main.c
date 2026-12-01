@@ -47,7 +47,7 @@ static void on_init(void)
     /* Load the generator's palette rows into the engine table at the same
      * slots the cell bytes use: row i of atma_patterns_palette holds
      * {engine index, r, g, b}, so cell byte N means engine palette slot N. */
-    for (i = 0; i < ATMA_PATTERNS_PALETTE_N; ++i) {
+    for (i = 1; i < ATMA_PATTERNS_PALETTE_N; ++i) { /* skip marker row 0 */
         atma_gfx_palette_set(
             atma_patterns_palette[i][0],
             atma_patterns_palette[i][1],

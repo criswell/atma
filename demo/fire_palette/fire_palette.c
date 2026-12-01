@@ -34,7 +34,7 @@ static void on_init(void)
 
     /* Load the palette rows */
     /* fire_basin */
-    for (i = 0; i < FIRE_BASIN_PALETTE_N; ++i) {
+    for (i = 1; i < FIRE_BASIN_PALETTE_N; ++i) { /* skip marker row 0 */
         atma_gfx_palette_set(
             fire_basin_palette[i][0],
             fire_basin_palette[i][1],

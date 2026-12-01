@@ -27,7 +27,8 @@ Outputs <output-base>.h and <output-base>.c containing:
 
 Byte value N in a cell means "palette table row N". A game uploads the
 table with atma_gfx_palette_set() at the same engine slots, so cell bytes
-are engine palette indices too.
+are engine palette indices too. Row 0 is the marker for palette entry 0,
+the engine-owned transparency key: load rows 1.. ("skip marker row 0").
 
 Nothing here knows about SDL or z88dk: the same arrays compile for every
 backend. Requires Python 3 only (hand-rolled PNG decoder, no imports

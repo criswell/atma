@@ -93,10 +93,15 @@ Palette entries are live state: change one and every pixel using that
 index, sprites included, recolors on the next frame, on every platform.
 Palette animation is portable.
 
-Index 0 is the transparent color for sprites on every backend, by index:
-sprite pixels holding value 0 draw transparent and entry 0's RGB is never
-shown, on the host (alpha 0) and on the Next (the sprite transparency
-index register, written 0 by the zxn backend).
+Index 0 is the transparent color on every backend: sprite pixels holding
+value 0 draw transparent (alpha 0 on the host; the Next's sprite
+transparency index register, written 0 by the zxn backend), and so do
+tilemap dot 0 and cleared Layer 2 pixels. The engine owns entry 0:
+`atma_gfx_palette_set()` refuses index 0 (logged, ignored), leaving 255
+usable entries. The Next is the reason: its Layer 2 transparency is by
+color, not index (NextReg 0x14, loaded from entry 0 at init), so a
+recolorable entry 0 would turn cleared Layer 2 pixels opaque there while
+the host kept them transparent.
 
 ## Assets are compiled in
 
