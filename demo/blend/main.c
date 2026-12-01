@@ -22,21 +22,10 @@
 
 #include "atma/engine.h"
 
-#if defined(ATMA_PLATFORM_ZXN)
-#include <arch/zxn.h>
-#include <string.h>
-
-/* Same demo-side ULA wipe as the tilemap demo: transparent tilemap dots
- * would otherwise show the browser's last screen after a .nex load. */
-#define ULA_SCREEN_PAGE 10
-#define ULA_SCREEN      ((u8 *)0x2000)
-#define ULA_SCREEN_PAGE_BYTES 8192
-#endif
-
 /* Tilemap palette entries (the battlefield). None may resolve to black:
- * the zxn keys Layer 2 on the COLOUR, so an index that quantizes to
- * level 0 in every channel would vanish on hardware while showing on
- * the host. Entry 0 is the engine-owned key. */
+ * Layer 2 keys on the COLOUR (NextReg 0x14, entry 0's black) on every
+ * backend, so an index that quantizes to level 0 in every channel
+ * vanishes everywhere. Entry 0 is the engine-owned key. */
 #define P_SKY       1  /* dark blue */
 #define P_GRASS     2  /* green */
 #define P_GRASS_HI  3  /* lighter green */
@@ -263,21 +252,8 @@ static void on_render(void)
     }
 }
 
-/*
- * Prepare ZXN display state the engine does not own: the ULA screen
- * wipe, as in the tilemap demo.
- */
-static void prepare_display(void)
-{
-#if defined(ATMA_PLATFORM_ZXN)
-    ZXN_WRITE_REG(REG_MMU1, ULA_SCREEN_PAGE);
-    memset(ULA_SCREEN, 0, ULA_SCREEN_PAGE_BYTES);
-#endif
-}
-
 int main(void)
 {
-    prepare_display();
     /* Field order: target_fps, cpu_speed, init, update, render,
      * shutdown (see atma_config in engine.h). */
     atma_config cfg = { 60, ATMA_CPU_FASTEST, on_init, on_update,

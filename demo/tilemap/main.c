@@ -13,39 +13,19 @@
  * demo works around both so the pattern actually shows:
  *
  * - Layer 2 sits ABOVE the tilemap (priority S L U T in NR 0x15) and
- *   atma_gfx_init() leaves it filled with index 0, which the palette
- *   turns into opaque black. Both backends init Layer 2's global
- *   transparency colour to 0 (NR 0x14 on zxn), making the cleared
- *   Layer 2 see-through so the tilemap below shows.
+ *   atma_gfx_init() leaves it filled with index 0. Both backends key
+ *   Layer 2's transparency on the colour black (NR 0x14 on zxn), making
+ *   the cleared Layer 2 see-through so the tilemap below shows.
  * - Transparent tile dots fall through the tilemap to the ULA, which
- *   after a .nex load still holds the browser's last screen. Before
- *   atma_run() the demo wipes classic bank 5 (the ULA screen) through
- *   the engine's MMU slot 1 window, so those dots show black. (Under
- *   the MAME harness this is redundant, since tools/mame_run.lua wipes
- *   RAM itself; on real hardware it is still needed.)
+ *   after a .nex load still holds the browser's last screen; the zxn
+ *   backend zeroes the ULA screen at init (page 10, through the slot 1
+ *   funnel), so those dots show black and no demo prepares anything.
  *
- * The tile definitions, palette, and map setup use only the engine API.
- * ZXN-specific display preparation is isolated in prepare_display():
- * after the backend took over global transparency, all that remains is
- * the ULA screen wipe, which is demo setup, not engine concern.
+ * The whole demo uses only the engine API: no platform conditionals,
+ * no runtime files.
  */
 
 #include "atma/engine.h"
-
-#if defined(ATMA_PLATFORM_ZXN)
-#include <arch/zxn.h>
-#include <string.h>
-
-/* MMU slot 1 (0x2000-0x3FFF) is the engine's paging window, but before
- * atma_run() the engine has not paged anything: its cache starts
- * "unmapped", so the first atma_gfx_init() map write re-targets the
- * register and the window needs no restoring here. Classic bank 5 (the
- * ULA screen) is MMU page 10: 16K bank 5 = pages 10 and 11, bitmap plus
- * attributes live in the low 8K. */
-#define ULA_SCREEN_PAGE 10
-#define ULA_SCREEN      ((u8 *)0x2000)
-#define ULA_SCREEN_PAGE_BYTES 8192
-#endif
 
 /* Tile ids used by the map below. */
 #define T_SOLID_RED   1
@@ -163,22 +143,6 @@ static void on_update(void)
     if (atma_input_pressed() & ATMA_BTN_START) atma_quit();
 }
 
-/*
- * Prepare ZXN display state the engine does not own. The global
- * transparency write moved into the zxn backend's atma_gfx_init (host
- * parity); all that remains is the ULA screen wipe, which is demo
- * setup: the engine never touches the ULA screen.
- */
-static void prepare_display(void)
-{
-#if defined(ATMA_PLATFORM_ZXN)
-    /* Before atma_run(), slot 1 is available for this one-time screen wipe.
-     * The engine's first tilemap mapping will select its own page later. */
-    ZXN_WRITE_REG(REG_MMU1, ULA_SCREEN_PAGE);
-    memset(ULA_SCREEN, 0, ULA_SCREEN_PAGE_BYTES);
-#endif
-}
-
 static void on_init(void)
 {
     u8 i;
@@ -273,7 +237,6 @@ static void on_init(void)
 
 int main(void)
 {
-    prepare_display();
     /* Field order: target_fps, cpu_speed, init, update, render,
      * shutdown (see atma_config in engine.h). */
     atma_config cfg = { 60, ATMA_CPU_FASTEST, on_init, on_update, 0, 0 };
