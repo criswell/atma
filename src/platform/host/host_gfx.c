@@ -68,8 +68,6 @@ static u16 pattern_h[ATMA_MAX_PATTERNS];
 static sprite_state sprites[ATMA_MAX_SPRITES];
 static SDL_Color palette[256];
 static u8 l2_dirty;
-/** Host emulation of ZXN's global transparency colour (NextReg 0x14). */
-static u8 global_transparency_color;
 
 /**
  * \brief Raw indexed bytes of every uploaded pattern, kept so the palette
@@ -149,14 +147,31 @@ static void pattern_resolve(u8 pattern)
 }
 
 /**
+ * \brief True when a resolved colour is the Layer 2 transparency key.
+ *
+ * The key is the colour, exactly as on the Next (NR 0x14, loaded from
+ * entry 0 at init): every RGB333 level zero. Entry 0 is pinned black and
+ * unrecolorable, and palette_quantize maps level 0 to channel 0, so a
+ * channel reading zero means its level is zero. Any entry quantizing to
+ * black is therefore transparent on Layer 2 here too, not just index 0:
+ * hardware parity, including the near-black cases. Sprites and tilemap
+ * dots stay index-keyed on both backends (their registers are indexes),
+ * so this predicate applies to Layer 2 only.
+ */
+static u8 color_is_key(const SDL_Color *c)
+{
+    return (u8)(c->r == 0 && c->g == 0 && c->b == 0);
+}
+
+/**
  * \brief Resolve the Layer 2 model's bytes against the live palette into
  *        its texture.
  *
  * Runs when the palette changed or the VRAM was written this frame; one
  * 256x192 pass per scanout at most, like the Next resolving Layer 2 during
- * display fetch. Pixels holding the key (index 0, the host image of the
- * Next's NR 0x14 global transparency colour) resolve alpha 0 so the layers
- * below show through; every other byte is opaque.
+ * display fetch. Pixels whose resolved colour is the transparency key
+ * (color_is_key: all three RGB333 levels zero, the NR 0x14 value) resolve
+ * alpha 0 so the layers below show through; every other pixel is opaque.
  */
 static void l2_resolve(void)
 {
@@ -169,7 +184,7 @@ static void l2_resolve(void)
         rgba[i * 4 + 0] = c->r;
         rgba[i * 4 + 1] = c->g;
         rgba[i * 4 + 2] = c->b;
-        rgba[i * 4 + 3] = l2_vram[i] == global_transparency_color ? 0 : 255;
+        rgba[i * 4 + 3] = color_is_key(c) ? 0 : 255;
     }
     SDL_UpdateTexture(l2_tex, NULL, rgba, ATMA_SCREEN_W * 4);
     l2_dirty = 0;
@@ -206,7 +221,7 @@ static void blend_resolve(void)
         const SDL_Color *l2c = &palette[l2_vram[i]];
         const u8 l2ch[3] = { l2c->r, l2c->g, l2c->b };
         const u8 *tm = &tilemap_rgba[i * 4];
-        const u8 l2_opaque = l2_vram[i] != global_transparency_color;
+        const u8 l2_opaque = !color_is_key(l2c);
         const u8 tm_alpha = tilemap_enabled ? tm[3] : 0;
         u8 *out = &rgba[i * 4];
         int ch;
@@ -353,7 +368,6 @@ void atma_gfx_init(void)
     memset(tile_defs, 0, sizeof tile_defs);
     memset(tilemap_entries, 0, sizeof tilemap_entries);
 
-    global_transparency_color = 0;
     tilemap_enabled = 1;
     layer_blend_mode = ATMA_BLEND_OFF;
 
