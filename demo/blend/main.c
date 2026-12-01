@@ -16,6 +16,16 @@
  * blend result that lands on black still displays; only layer pixels
  * holding the key colour drop out.
  *
+ * The tilemap never shows through a key-colour Layer 2 pixel in blend
+ * mode: the compositor feeds the tilemap into the blend only where L2
+ * is opaque, and gives L2-transparent pixels the NR 0x4A fallback
+ * colour instead. So in the blended presentation the L2 backdrop is
+ * the BIAS neutral (level 5), not the key: neutral + tilemap - 5 =
+ * tilemap, and the battlefield shows. Verified against the core VHDL
+ * blend cascade (mode 111 output order) and in MAME. The stipple
+ * fallback keeps the key backdrop: with no blend it leans on L2
+ * transparency to show the tilemap.
+ *
  * The demo is the regression test: if the wrong presentation shows on a
  * 3.1.1+ machine, the caps branch or the 0x15 write regressed.
  */
@@ -34,7 +44,9 @@
 #define P_CRATER_IN 6  /* near-black, but above level 0 */
 
 /* Smoke palette entries: the gray ramp. P_SMOKE_MID must sit at level 5
- * (the BIAS identity); dark and rim shade the backdrop both ways. */
+ * (the BIAS identity): it doubles as the blended presentation's backdrop,
+ * where neutral + tilemap - 5 = tilemap. Dark and rim shade the backdrop
+ * both ways. */
 #define P_SMOKE_DARK 9
 #define P_SMOKE_MID  10
 #define P_SMOKE_RIM  11
@@ -100,8 +112,10 @@ static const u8 tile_crater[ATMA_TILE_BYTES] = {
 };
 
 /* The one smoke asset, 16x16, drawn as a character map so the shape
- * reads: '.' = key 0 (passthrough), 'a' = dark, 'b' = mid, 'c' = rim.
- * Decoded once at init into the arrays both presentations use. */
+ * reads: '.' = backdrop (key 0 or BIAS neutral, per presentation),
+ * 'a' = dark, 'b' = mid, 'c' = rim. The '.' decodes to the entry set by
+ * smoke_backdrop() below; decoded once at init into the arrays both
+ * presentations use. */
 static const char *smoke_art[PUFF_SIZE] = {
     "................",
     ".....ccc........",
@@ -128,6 +142,9 @@ static u8 smoke_px[PUFF_SIZE * PUFF_SIZE];
 static u8 smoke_shape[PUFF_SIZE * 2];
 static u8 smoke_stipple[PUFF_SIZE * 2];
 
+/** L2 backdrop index: key 0 (stipple) or P_SMOKE_MID (blended). */
+static u8 smoke_backdrop;
+
 /* Puff placement and motion: fixed columns, staggered heights, rising
  * at three speeds so the blend is seen in motion, wrapping at the top. */
 static const u8 puff_x[PUFF_N] = { 40, 116, 192 };
@@ -148,7 +165,7 @@ static void smoke_build(void)
     for (y = 0; y < PUFF_SIZE; ++y) {
         for (x = 0; x < PUFF_SIZE; ++x) {
             char c = smoke_art[y][x];
-            u8 idx = 0;
+            u8 idx = smoke_backdrop;
 
             if (c == 'a') idx = P_SMOKE_DARK;
             else if (c == 'b') idx = P_SMOKE_MID;
@@ -156,7 +173,7 @@ static void smoke_build(void)
 
             smoke_px[y * PUFF_SIZE + x] = idx;
             rowb = (u8)(y * 2 + x / 8);
-            if (idx != 0) {
+            if (idx != smoke_backdrop) {
                 smoke_shape[rowb] |= (u8)(0x80 >> (x & 7));
                 if (((x + y) & 1) == 0) {
                     smoke_stipple[rowb] |= (u8)(0x80 >> (x & 7));
@@ -180,6 +197,12 @@ static void on_init(void)
 {
     u8 col, row;
     u8 i;
+
+    /* The one branch: hardware blend when the core has it, stipple
+     * otherwise. Decided first: the backdrop the art decodes against
+     * depends on it. */
+    smoke_blended = (atma_gfx_caps() & ATMA_GFX_CAP_BLEND_BIAS) != 0;
+    smoke_backdrop = smoke_blended ? P_SMOKE_MID : 0;
 
     smoke_build();
 
@@ -216,14 +239,13 @@ static void on_init(void)
         }
     }
 
-    /* Layer 2 starts all key-0 (cleared at init): transparent over the
-     * battlefield in both presentations. */
-    atma_gfx_clear(0);
+    /* Layer 2 starts at the backdrop: key-0 transparent over the
+     * battlefield in the stipple presentation; the BIAS neutral in the
+     * blended one (neutral + tilemap - 5 = tilemap). */
+    atma_gfx_clear(smoke_backdrop);
 
-    /* The one branch: hardware blend when the core has it, stipple
-     * otherwise. Stale art must not linger: each frame erases the puffs
-     * at their old spots through the shape mask before redrawing. */
-    smoke_blended = (atma_gfx_caps() & ATMA_GFX_CAP_BLEND_BIAS) != 0;
+    /* Stale art must not linger: each frame erases the puffs at their
+     * old spots through the shape mask before redrawing. */
     if (smoke_blended) atma_gfx_layer_blend(ATMA_BLEND_BIAS);
 
     for (i = 0; i < PUFF_N; ++i) {
@@ -242,10 +264,10 @@ static void on_render(void)
     u8 i;
 
     for (i = 0; i < PUFF_N; ++i) {
-        /* Erase the old spot (ink 0 = key = passthrough), rise, wrap
-         * just above the top edge, draw the new spot. */
+        /* Erase the old spot (backdrop: passthrough in stipple, neutral
+         * in blend), rise, wrap just above the top edge, draw. */
         atma_gfx_mask(puff_x[i], puff_y[i], PUFF_SIZE, PUFF_SIZE,
-                      smoke_shape, 0);
+                      smoke_shape, smoke_backdrop);
         puff_y[i] -= puff_speed[i];
         if (puff_y[i] < -PUFF_SIZE) puff_y[i] = ATMA_SCREEN_H;
         puff_draw(i);
