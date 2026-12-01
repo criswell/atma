@@ -258,12 +258,11 @@ static void palette_flush(void)
     l2_dirty = 1;
 }
 
-/** Draw the actual tilemap. Should not be called externally */
-static void tilemap_draw(void)
+/** Resolve every visible tilemap cell into tilemap_rgba. Should not be
+ *  called externally */
+static void tilemap_resolve(void)
 {
     int row, col, sy, sx;
-
-    if (!tilemap_tex) return;
 
     for (row = 0; row < ATMA_TILEMAP_VISIBLE_H; ++row) {
         for (col = 0; col < ATMA_TILEMAP_VISIBLE_W; ++col) {
@@ -310,21 +309,38 @@ static void tilemap_draw(void)
             }
         }
     }
+}
 
+/** Draw the actual tilemap. Should not be called externally */
+static void tilemap_draw(void)
+{
+    if (!tilemap_tex) return;
+
+    tilemap_resolve();
     SDL_UpdateTexture(tilemap_tex, NULL, tilemap_rgba, ATMA_SCREEN_W * 4);
     SDL_RenderTexture(renderer, tilemap_tex, NULL, NULL);
 }
 
 u32 atma_gfx_caps(void)
 {
-    /* TODO : Host blend is not implemented yet (roadmap step 9). For now, it
-     * is a constant return. Once implemented, the return becomes the bits that
-     * implementation delivers: the host contract is the zxn look (3-bit
-     * add-clamp on quantized indices), not SDL true-color ADD, so the bits
-     * follow the real pass, not SDL's blend modes. Until then 0 is the honest
-     * survey: everything unconditional (tilemap, sprites, Layer 2) carries
-     * no cap bit. */
-    return 0;
+    /* Host blend ships as blend_resolve(): the zxn's exact 3-bit
+     * add-clamp on quantized palette levels, not SDL's blend modes, so
+     * both bits are honest constants. */
+    return ATMA_GFX_CAP_BLEND_ADD | ATMA_GFX_CAP_BLEND_BIAS;
+}
+
+void atma_gfx_layer_blend(u8 mode)
+{
+    switch (mode) {
+    case ATMA_BLEND_OFF:
+    case ATMA_BLEND_ADD:
+    case ATMA_BLEND_BIAS:
+        layer_blend_mode = mode;
+        return;
+    default:
+        SDL_Log("atma: unknown blend mode %u", mode);
+        return;
+    }
 }
 
 void atma_gfx_init(void)
@@ -338,6 +354,7 @@ void atma_gfx_init(void)
 
     global_transparency_color = 0;
     tilemap_enabled = 1;
+    layer_blend_mode = ATMA_BLEND_OFF;
 
     window = SDL_CreateWindow("atma", pi->screen_w * SCALE_START,
                               pi->screen_h * SCALE_START,
@@ -438,17 +455,27 @@ void atma_gfx_end_frame(void)
     SDL_RenderClear(renderer);
 
     /* ULA-equivalent content, if modeled. */
-    if (tilemap_enabled) {
-        tilemap_draw();
-    }
+    if (layer_blend_mode == ATMA_BLEND_OFF) {
+        if (tilemap_enabled) {
+            tilemap_draw();
+        }
 
-    /* Layer 2 scanout: composite the background under the sprites. The
-     * background persists in l2_vram across frames, so whatever the game
-     * painted last (whenever it painted it) is what shows here; sprites
-     * with byte 0 transparent let it through, the rest cover it. */
-    if (l2_dirty) l2_resolve();
-    SDL_SetTextureBlendMode(l2_tex, SDL_BLENDMODE_BLEND);
-    SDL_RenderTexture(renderer, l2_tex, NULL, NULL);
+        /* Layer 2 scanout: composite the background under the sprites. The
+         * background persists in l2_vram across frames, so whatever the
+         * game painted last (whenever it painted it) is what shows here;
+         * sprites with byte 0 transparent let it through, the rest cover
+         * it. */
+        if (l2_dirty) l2_resolve();
+        SDL_SetTextureBlendMode(l2_tex, SDL_BLENDMODE_BLEND);
+        SDL_RenderTexture(renderer, l2_tex, NULL, NULL);
+    } else {
+        /* Blend scanout: one CPU pass composites the tilemap under
+         * Layer 2 with the zxn's 3-bit math (blend_resolve) and resolves
+         * straight into l2_tex, replacing the two-texture stack. */
+        if (tilemap_enabled) tilemap_resolve();
+        blend_resolve();
+        SDL_RenderTexture(renderer, l2_tex, NULL, NULL);
+    }
 
     for (i = 0; i < ATMA_MAX_SPRITES; ++i) {
         const sprite_state *s = &sprites[i];
