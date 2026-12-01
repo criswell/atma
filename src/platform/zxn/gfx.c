@@ -29,11 +29,12 @@
  * ever straddles a page boundary.
  *
  * Slot 1 is shared infrastructure, not Layer 2 property: the tilemap's
- * block RAM (bank 5 and bank 7's first half, reachable as MMU pages 10,
- * 11 and 14) hangs off the same window, and the tilemap backend maps it
- * through the same slot1_map() funnel, so the one-page cache always
- * reflects whoever paged the window last. All slot 1 paging in the engine
- * goes through slot1_map(); nothing else writes REG_MMU1.
+ * block RAM (tile definitions on MMU page 11, the map on page 14) and
+ * the ULA screen (page 10, zeroed once at init as the composite's
+ * defined bottom layer) hang off the same window, all mapped through
+ * the same slot1_map() funnel, so the one-page cache always reflects
+ * whoever paged the window last. All slot 1 paging in the engine goes
+ * through slot1_map(); nothing else writes REG_MMU1.
  *
  * Hardware sprites back atma_gfx_sprite_set: 64 slots, 16x16, 8bpp, with 16K
  * of pattern memory = 64 patterns of 256 bytes, exactly what
@@ -68,6 +69,7 @@
 
 #define TILEMAP_DEFS_PAGE 11 /* Bank 5 upper 8 KiB: NR 0x6F = 0x20. */
 #define TILEMAP_MAP_PAGE 14  /* Bank 7, lower 8 KiB: NR 0x6E = 0x80. */
+#define ULA_BACKDROP_PAGE 10 /* Bank 5 lower 8 KiB: the classic ULA screen. */
 
 #define ZXN_REG_TILEMAP_CONTROL 0x6B
 #define ZXN_REG_TILEMAP_TRANSPARENCY 0x4C
@@ -279,9 +281,10 @@ void atma_gfx_init(void)
 
     /* Global transparency colour 0 (NR 0x14): cleared Layer 2 pixels,
      * which are index 0, become see-through so the tilemap below shows.
-     * The host backend inits the same way (global_transparency_color 0),
-     * so games see identical layer behaviour on both. Palette entry 0 is
-     * forced black below to match, and palette_set refuses to recolor it. */
+     * The host composite keys on the same resolved colour, so every entry
+     * that quantizes to black behaves identically on both backends.
+     * Palette entry 0 is forced black below to match, and palette_set
+     * refuses to recolor it. */
     ZXN_WRITE_REG(REG_GLOBAL_TRANSPARENCY_COLOR, 0);
 
     /* Tilemap: defs at bank 5 offset 0x2000 (page 11), map at bank 7 first
@@ -308,6 +311,16 @@ void atma_gfx_init(void)
     slot1_map(TILEMAP_DEFS_PAGE);
     memset(L2_WINDOW, 0, L2_PAGE_BYTES);
     slot1_map(TILEMAP_MAP_PAGE);
+    memset(L2_WINDOW, 0, L2_PAGE_BYTES);
+
+    /* Own the ULA backdrop. Wherever every engine layer is transparent
+     * (Layer 2 key, tilemap dot 0) the composite falls through to the
+     * ULA, and the .nex loader leaves its RAM holding the browser's last
+     * screen. Bank 5 lower is the classic ULA screen; zero it through
+     * the slot 1 funnel so the page cache stays honest. A game wanting
+     * its own ULA content writes it from its init callback, which runs
+     * after this. */
+    slot1_map(ULA_BACKDROP_PAGE);
     memset(L2_WINDOW, 0, L2_PAGE_BYTES);
 
     /* Power-on palette: RGB332, the same table the host backend starts from,
@@ -487,9 +500,11 @@ void atma_gfx_palette_set(u8 index, u8 r, u8 g, u8 b)
 {
     /* Entry 0 is the transparency key and the engine owns it: sprites and
      * the tilemap key on index 0 (regs 0x4B/0x4C), and Layer 2 keys on the
-     * colour (NR 0x14) that init loaded from entry 0. Recoloring it would
-     * make cleared Layer 2 pixels opaque here while the host kept them
-     * transparent. Init forces it black through palette_entry directly. */
+     * colour (NR 0x14, black since init loaded it from entry 0; the host
+     * composite compares against the same colour). Recoloring entry 0
+     * would leave sprites and the tilemap transparent but turn every
+     * cleared Layer 2 pixel opaque, breaking the clear-means-transparent
+     * contract. Init forces it black through palette_entry directly. */
     if (index == 0) {
         atma_log("zxn: palette entry 0 is reserved (transparency key)");
         return;
