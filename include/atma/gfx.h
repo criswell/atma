@@ -468,6 +468,48 @@ void atma_gfx_tilemap_enable(u8 on);
  */
 u32 atma_gfx_caps(void);
 
+/**
+ * \name Layer blend modes
+ * \brief Values for atma_gfx_layer_blend().
+ * @{
+ */
+#define ATMA_BLEND_OFF  0  /**< Layers compose normally (the init state). */
+#define ATMA_BLEND_ADD  1  /**< Backdrop + Layer 2 per channel, clamp at 7. */
+#define ATMA_BLEND_BIAS 2  /**< Add then subtract 5: level 5 neutral, shades both ways. */
+/** @} */
+
+/**
+ * \brief Blend the backdrop layer (the tilemap) with Layer 2.
+ *
+ * Blend is layer-scoped hardware state, never a blit parameter: one call
+ * sets the mode for the whole frame, and sprites draw above the blend
+ * unaffected. The mode is sticky; call again any time to change it.
+ *
+ * Modes (ATMA_BLEND_*), per RGB channel on 3-bit levels (0-7):
+ * - ADD: add the two layers, clamp at 7. Pure additive; lamps, flashes,
+ *   glow.
+ * - BIAS: add then subtract 5, clamp at 7. Level 5 is neutral, above
+ *   lightens, below darkens; one layer that shades both ways.
+ *
+ * At a dot where either layer is transparent the other shows unchanged
+ * (core 3.1.1 behaviour); where both are transparent the fallback colour
+ * shows. The blend source is the tilemap on every backend. Both
+ * behaviours are why palette entry 0 is engine-owned (see
+ * atma_gfx_palette_set): the smoke-over-battlefield look blits plain art
+ * and lets key colour 0 pass through.
+ *
+ * zxn: writes 0x15 bits 4-2 and selects the tilemap as blend source in
+ * ULA control 0x68 bits 6-5. Only call a non-OFF mode after atma_gfx_caps()
+ * reports the matching ATMA_GFX_CAP_BLEND_* bit: on an older core the
+ * request logs and is ignored (the cpu_speed degrade pattern; the game's
+ * init branch already routes around it).
+ *
+ * host: a CPU composite pass performing the same 3-bit add-clamp on the
+ * quantized palette levels, so the window shows the zxn look, not SDL's
+ * truer-color additive. Both cap bits are constants.
+ */
+void atma_gfx_layer_blend(u8 mode);
+
 /** @} */
 
 #endif
