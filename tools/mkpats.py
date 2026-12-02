@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Convert PNG art into C arrays the engine consumes on every platform.
 
-Three jobs in one tool:
+Four jobs in one tool:
 
   - Sprite patterns: a PNG sliced into 16x16 cells, one byte per pixel
     holding a palette index from that image's table. Cells are the Next's
@@ -12,6 +12,18 @@ Three jobs in one tool:
     tilesheet is sliced row-major into sequential tile ids. Pixel nibble
     0 is transparency (the tilemap hardware contract); nibbles 1..15
     index one shared 16-color table;
+
+  - Spritesheets: --spritesheet sheet.json ingests an Aseprite/
+    LibreSprite JSON descriptor ("hash" or "array" export) naming the
+    input PNG, and slices each frame rect into 8x8 tiles in its own id
+    range, in descriptor order -- a frame's tiles stay contiguous
+    instead of interleaving with its sheet neighbors the way a plain
+    whole-sheet slicing would. Tile mode only (it implies --tiles);
+    frame rects must be unrotated multiples of 8, and the descriptor's
+    meta.image must name the input PNG. With a derived palette,
+    first-seen order follows the sheet's layout scan, so moving a
+    frame in the sheet renumbers palette entries even when its colors
+    do not change; an authored --palette pins them;
 
   - Palettes: --export-palette writes the derived table as a GIMP .gpl
     file (load it in PixiEditor or Aseprite so new art uses the same
@@ -59,20 +71,22 @@ colors is capped at 15, and every emitted tile-mode table is the full 16
 entries one palette bank holds (black where the source is shorter).
 
 Tile id stability: ids follow sorted file name order, then row-major
-within each file. Adding, removing, or renaming a file shifts every
-later id; the generated header maps id ranges to files so the shift is
-visible. Hardcode ids only after the file set is final.
+within each file (with --spritesheet: descriptor frame order, then
+row-major within each frame). Adding, removing, or renaming a file
+shifts every later id; the generated header maps id ranges to files so
+the shift is visible. Hardcode ids only after the file set is final.
 
 Byte value N in a pattern cell means "palette table row N". A game
 uploads the table with atma_gfx_palette_set() at the same engine slots,
 so cell bytes and tile nibbles are engine palette indices too.
 
 Nothing here knows about SDL or z88dk: the same arrays compile for every
-backend. Requires Python 3 only (hand-rolled PNG decoder, no imports
-beyond stdlib).
+backend. Requires Python 3 only (hand-rolled PNG decoder -- RGB, RGBA
+and indexed -- no imports beyond stdlib).
 """
 
 import argparse
+import json
 import os
 import re
 import struct
@@ -96,7 +110,8 @@ def die(msg):
 # ---------------------------------------------------------------------------
 
 def read_png(path):
-    """Decode a non-interlaced 8-bit RGB/RGBA PNG into (w, h, pixels).
+    """Decode a non-interlaced 8-bit RGB, RGBA or indexed PNG into
+    (w, h, pixels).
 
     pixels is a flat list of (r, g, b, a) tuples, row-major.
     """
@@ -110,6 +125,8 @@ def read_png(path):
     pos = 8
     idat = b""
     header = None
+    plte = None
+    trns = None
     while pos < len(data):
         length, ctype = struct.unpack(">I4s", data[pos:pos + 8])
         body = data[pos + 8:pos + 8 + length]
@@ -117,6 +134,10 @@ def read_png(path):
             header = struct.unpack(">IIBBBBB", body)
         elif ctype == b"IDAT":
             idat += body
+        elif ctype == b"PLTE":
+            plte = body
+        elif ctype == b"tRNS":
+            trns = body
         elif ctype == b"IEND":
             break
         pos += 12 + length
@@ -132,8 +153,15 @@ def read_png(path):
         bpp = 4
     elif ctype == 2:
         bpp = 3
+    elif ctype == 3:
+        if plte is None or len(plte) % 3 or len(plte) > 256 * 3:
+            die(f"{path}: indexed PNG without a valid PLTE chunk")
+        if trns is not None and len(trns) > len(plte) // 3:
+            die(f"{path}: tRNS chunk longer than the palette")
+        bpp = 1
     else:
-        die(f"{path}: color type {ctype} not supported (want RGB or RGBA)")
+        die(f"{path}: color type {ctype} not supported "
+            "(want RGB, RGBA or indexed)")
     if w < 1 or h < 1:
         die(f"{path}: empty image")
 
@@ -177,11 +205,23 @@ def read_png(path):
         prev = line
 
     pixels = []
-    for line in rows:
-        for x in range(0, stride, bpp):
-            px = line[x:x + bpp]
-            alpha = px[3] if bpp == 4 else 255
-            pixels.append((px[0], px[1], px[2], alpha))
+    if ctype == 3:
+        plte_colors = [tuple(plte[i:i + 3]) for i in range(0, len(plte), 3)]
+        n_trns = len(trns) if trns else 0
+        for line in rows:
+            for idx in line:
+                if idx >= len(plte_colors):
+                    die(f"{path}: palette index {idx} outside the PLTE "
+                        "chunk")
+                r, g, b = plte_colors[idx]
+                alpha = trns[idx] if idx < n_trns else 255
+                pixels.append((r, g, b, alpha))
+    else:
+        for line in rows:
+            for x in range(0, stride, bpp):
+                px = line[x:x + bpp]
+                alpha = px[3] if bpp == 4 else 255
+                pixels.append((px[0], px[1], px[2], alpha))
     return w, h, pixels
 
 
@@ -250,6 +290,73 @@ def write_gpl(path, name, rows):
         for i, (r, g, b) in enumerate(rows):
             f.write(f"{r:3d} {g:3d} {b:3d}    c{i:02d} "
                     f"#{r:02X}{g:02X}{b:02X}\n")
+
+
+# ---------------------------------------------------------------------------
+# Aseprite/LibreSprite spritesheet JSON descriptors
+# ---------------------------------------------------------------------------
+
+def parse_spritesheet(json_path, png_path):
+    """Parse an Aseprite-style spritesheet descriptor into frame rects.
+
+    Both export shapes are accepted: "JSON hash" (frames is an object
+    keyed by frame name) and "JSON array" (frames is a list with
+    "filename" fields). Returns [(name, x, y, w, h)] in authored order --
+    the order the exporter wrote is the animation order, and it becomes
+    tile id order. Bounds are checked by the caller against the image.
+    """
+    try:
+        with open(json_path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except OSError as e:
+        die(str(e))
+    except UnicodeDecodeError:
+        die(f"{json_path}: not UTF-8 text (is it really a .json file?)")
+    except json.JSONDecodeError as e:
+        die(f"{json_path}: bad JSON ({e})")
+
+    if not isinstance(doc, dict) or "frames" not in doc:
+        die(f'{json_path}: missing "frames" (not an Aseprite spritesheet '
+            "descriptor?)")
+    raw = doc["frames"]
+    if isinstance(raw, dict):
+        entries = list(raw.items())
+    elif isinstance(raw, list):
+        entries = []
+        for i, frame in enumerate(raw):
+            if not isinstance(frame, dict) or "filename" not in frame:
+                die(f'{json_path}: frames[{i}] has no "filename"')
+            entries.append((str(frame["filename"]), frame))
+    else:
+        die(f'{json_path}: "frames" is neither an object nor an array')
+
+    meta = doc.get("meta")
+    image = meta.get("image") if isinstance(meta, dict) else None
+    if not isinstance(image, str) or not image:
+        die(f'{json_path}: missing "meta.image" (which PNG does this '
+            "descriptor describe?)")
+    if os.path.basename(image) != os.path.basename(png_path):
+        die(f'{json_path}: meta.image names "{image}", not "{png_path}"')
+
+    rects = []
+    for name, frame in entries:
+        fr = frame.get("frame") if isinstance(frame, dict) else None
+        if not isinstance(fr, dict):
+            die(f'{json_path}: frame "{name}" has no "frame" rect')
+        x, y, w, h = (fr.get(k) for k in ("x", "y", "w", "h"))
+        if not all(isinstance(v, int) and not isinstance(v, bool)
+                   for v in (x, y, w, h)):
+            die(f'{json_path}: frame "{name}": "frame" wants integer '
+                "x, y, w, h")
+        if w < 1 or h < 1:
+            die(f'{json_path}: frame "{name}": empty rect')
+        if isinstance(frame, dict) and frame.get("rotated"):
+            die(f'{json_path}: frame "{name}" is rotated; rotated frames '
+                "are not supported")
+        rects.append((name, x, y, w, h))
+    if not rects:
+        die(f"{json_path}: no frames")
+    return rects
 
 
 # ---------------------------------------------------------------------------
@@ -390,27 +497,54 @@ def slice_patterns(w, h, pixels, mapper):
     return cells, cols, rows_n
 
 
-def slice_tiles(w, h, pixels, mapper, png):
-    """Slice into 8x8 4bpp tiles, row-major. Dimensions must be exact
-    multiples of 8 (a partial tile has no hardware meaning; unlike
-    patterns there is no padding). Each tile is 32 bytes: per row, four
-    bytes of (high nibble = left pixel, low nibble = right)."""
-    if w % TILE or h % TILE:
-        die(f"{png}: {w}x{h} is not a multiple of {TILE} in either "
-            f"dimension; tile mode slices whole {TILE}x{TILE} tiles only")
+def slice_tiles_region(w, h, pixels, mapper, png, label, rx, ry, rw, rh):
+    """Slice one rect region into 8x8 4bpp tiles, row-major. The region
+    must be exact multiples of 8 (a partial tile has no hardware
+    meaning) and sit inside the image. Each tile is 32 bytes: per row,
+    four bytes of (high nibble = left pixel, low nibble = right)."""
+    if rx < 0 or ry < 0 or rx + rw > w or ry + rh > h:
+        die(f'{png}: region "{label}" ({rx}, {ry}, {rw}, {rh}) falls '
+            f"outside the image")
+    if rw % TILE or rh % TILE:
+        die(f'{png}: frame "{label}" is {rw}x{rh}, not a multiple of '
+            f"{TILE} in either dimension; spritesheet slicing makes whole "
+            f"{TILE}x{TILE} tiles only")
     tiles = []
-    for tr in range(h // TILE):
-        for tc in range(w // TILE):
+    for tr in range(rh // TILE):
+        for tc in range(rw // TILE):
             tile = []
             for y in range(TILE):
                 for xb in range(TILE // 2):
                     hi = mapper(
-                        *pixels[(tr * TILE + y) * w + tc * TILE + xb * 2])
+                        *pixels[(ry + tr * TILE + y) * w
+                                + rx + tc * TILE + xb * 2])
                     lo = mapper(
-                        *pixels[(tr * TILE + y) * w + tc * TILE + xb * 2 + 1])
+                        *pixels[(ry + tr * TILE + y) * w
+                                + rx + tc * TILE + xb * 2 + 1])
                     tile.append((hi << 4) | lo)
             tiles.append(tile)
     return tiles
+
+
+def slice_tiles(w, h, pixels, mapper, png):
+    """Slice the whole image into 8x8 4bpp tiles, row-major. Dimensions
+    must be exact multiples of 8 (a partial tile has no hardware
+    meaning; unlike patterns there is no padding)."""
+    if w % TILE or h % TILE:
+        die(f"{png}: {w}x{h} is not a multiple of {TILE} in either "
+            f"dimension; tile mode slices whole {TILE}x{TILE} tiles only")
+    return slice_tiles_region(w, h, pixels, mapper, png, png, 0, 0, w, h)
+
+
+def tile_slices(png, w, h, pixels, mapper, frames):
+    """Slice one PNG into (label, tiles) pairs: one per spritesheet frame
+    when frames is given, else the whole image as a single entry."""
+    if frames is None:
+        return [(os.path.basename(png),
+                 slice_tiles(w, h, pixels, mapper, png))]
+    return [(name, slice_tiles_region(w, h, pixels, mapper, png, name,
+                                      x, y, fw, fh))
+            for name, x, y, fw, fh in frames]
 
 
 # ---------------------------------------------------------------------------
@@ -530,12 +664,19 @@ def emit_pattern_fixed(out_base, png, w, h, ident, palette_rows, cells, cols,
           f"(from {gpl_name}), {len(cells)} cell(s) -> {h_path}, {c_path}")
 
 
-def emit_tiles(out_dir, ident, source_label, per_file, tables, n_colors):
+def emit_tiles(out_dir, ident, source_label, per_file, tables, n_colors,
+               order_note=None):
     """Tile mode output: one bank of 8x8 4bpp tiles plus palette tables.
 
     per_file: [(source name, tiles)] in id order, for the provenance
     comment. tables: [(c name, comment, rows)] palette tables to emit.
+    order_note: the sentence documenting what determines tile ids
+    (default: the sorted-file-name rule).
     """
+    if order_note is None:
+        order_note = ("Tile ids follow sorted file name order, then "
+                      "row-major\n * within each file; adding, removing, "
+                      "or renaming files shifts every\n * later id.")
     os.makedirs(out_dir, exist_ok=True)
     guard = ident.upper() + "_H"
     tiles = [t for _name, ts in per_file for t in ts]
@@ -566,9 +707,7 @@ def emit_tiles(out_dir, ident, source_label, per_file, tables, n_colors):
  * Tile bank: {TILE}x{TILE}, 4bpp (two pixels per byte, high nibble =
  * left pixel), one tile = {TILE_BYTES} bytes (ATMA_TILE_BYTES). Nibble 0
  * is transparency; nibbles 1..{TILE_COLORS - 1} index the palette
- * table(s) below. Tile ids follow sorted file name order, then row-major
- * within each file; adding, removing, or renaming files shifts every
- * later id.
+ * table(s) below. {order_note}
  *
 {chr(10).join(provenance)}
  */
@@ -710,11 +849,20 @@ def check_tile_palette_agreement(data):
         die(msg)
 
 
-def run_tiles(pngs, out_base, palette_files, export_path, dir_name=None):
+def run_tiles(pngs, out_base, palette_files, export_path, dir_name=None,
+              spritesheet=None):
     """Tile mode: one shared 16-color table, one bank of 8x8 4bpp tiles."""
     if palette_files and export_path is not None:
         die("--export-palette is redundant when --palette already "
             "provides the table")
+
+    frames = None
+    order_note = None
+    if spritesheet is not None:
+        frames = parse_spritesheet(spritesheet, pngs[0])
+        order_note = ("Tile ids follow descriptor frame order, then "
+                      "row-major\n * within each frame; adding, removing, "
+                      "or reordering frames shifts\n * every later id.")
 
     if dir_name is not None:
         # Directory input: one combined bank named after the directory,
@@ -728,6 +876,8 @@ def run_tiles(pngs, out_base, palette_files, export_path, dir_name=None):
         ident = c_ident(os.path.basename(out_base))
         out_dir = os.path.dirname(out_base) or "."
         source_label = pngs[0]
+        if spritesheet is not None:
+            source_label += f" + {os.path.basename(spritesheet)}"
 
     if palette_files:
         # Authored palettes: the first validates the art and becomes the
@@ -753,11 +903,11 @@ def run_tiles(pngs, out_base, palette_files, export_path, dir_name=None):
         per_file = []
         for png in pngs:
             w, h, pixels = read_png(png)
-            tiles = slice_tiles(
-                w, h, pixels,
-                make_mapper_fixed(palettes[0][1], png, palette_files[0]),
-                png)
-            per_file.append((os.path.basename(png), tiles))
+            per_file.extend(tile_slices(png, w, h, pixels,
+                                        make_mapper_fixed(palettes[0][1],
+                                                          png,
+                                                          palette_files[0]),
+                                        frames))
 
         tables = [(
             f"{ident}_palette",
@@ -776,7 +926,8 @@ def run_tiles(pngs, out_base, palette_files, export_path, dir_name=None):
                 "ATMA_TILE_PALETTE_OFFSET(n). Entry 0 is transparency.",
                 vrows))
         emit_tiles(out_dir, ident, source_label, per_file, tables,
-                   len(palettes[0][1]) - 1)
+                   len(palettes[0][1]) - 1,
+                   order_note=order_note)
         return
 
     # Derive mode: first-seen order across the whole batch.
@@ -807,8 +958,7 @@ def run_tiles(pngs, out_base, palette_files, export_path, dir_name=None):
     mapper = make_mapper_derive(index_of)
     per_file = []
     for png, w, h, pixels in data:
-        per_file.append((os.path.basename(png),
-                         slice_tiles(w, h, pixels, mapper, png)))
+        per_file.extend(tile_slices(png, w, h, pixels, mapper, frames))
 
     tables = [(
         f"{ident}_palette",
@@ -819,7 +969,7 @@ def run_tiles(pngs, out_base, palette_files, export_path, dir_name=None):
         "art's colors are black.",
         rows)]
     emit_tiles(out_dir, ident, source_label, per_file, tables,
-               len(palette) - 1)
+               len(palette) - 1, order_note=order_note)
 
     if export_path is not None:
         if dir_name is None:
@@ -858,6 +1008,10 @@ def main():
                     help="ingest an authored .gpl table and pin indices to "
                          "it (tile mode: repeat to emit each as a variant "
                          "palette; the first validates the art)")
+    ap.add_argument("--spritesheet", default=None, metavar="FILE.json",
+                    help="ingest an Aseprite/LibreSprite JSON spritesheet "
+                         "descriptor naming the input PNG and slice each "
+                         "frame into tiles (tile mode; implies --tiles)")
     ap.add_argument("--export-palette", nargs="?", const="", default=None,
                     metavar="FILE.gpl",
                     help="write the derived palette as a .gpl for editor "
@@ -869,6 +1023,8 @@ def main():
 
     png = args.input
     if os.path.isdir(png):
+        if args.spritesheet:
+            die("--spritesheet works on a single PNG input")
         names = sorted(n for n in os.listdir(png)
                        if n.lower().endswith(".png"))
         if not names:
@@ -884,9 +1040,14 @@ def main():
 
     if not png.lower().endswith(".png"):
         die(f"{png}: not a PNG file")
+    if args.spritesheet and args.patterns:
+        die("--spritesheet slices frames into tiles; it does not combine "
+            "with --patterns")
     w, h, _pixels = read_png(png)  # early, for the auto-detect
-    if args.tiles or (h == TILE and w == TILE and not args.patterns):
-        run_tiles([png], args.output_base, args.palette, args.export_palette)
+    if args.tiles or args.spritesheet \
+            or (h == TILE and w == TILE and not args.patterns):
+        run_tiles([png], args.output_base, args.palette,
+                  args.export_palette, spritesheet=args.spritesheet)
     else:
         run_pattern([png], args.output_base, args.palette,
                     args.export_palette, single=True)
