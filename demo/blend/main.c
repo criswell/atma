@@ -27,15 +27,20 @@
  * transparency to show the tilemap.
  *
  * The demo is the regression test: if the wrong presentation shows on a
- * 3.1.1+ machine, the caps branch or the 0x15 write regressed.
+ * 3.1.1+ machine, the caps branch or the 0x15 write regressed. FIRE2
+ * flips presentations at runtime, so both paths stay exercisable on a
+ * blend-capable machine too.
  */
 
 #include "atma/engine.h"
 
-/* Tilemap palette entries (the battlefield). None may resolve to black:
+/* Smoke palette entries: the gray ramp. P_SMOKE_MID must sit at level 5
+ * (the BIAS identity): it doubles as the blended presentation's backdrop,
+ * where neutral + tilemap - 5 = tilemap. Dark and rim shade the backdrop
+ * both ways. All battlefield entries stay above level 0 in every channel:
  * Layer 2 keys on the COLOUR (NextReg 0x14, entry 0's black) on every
- * backend, so an index that quantizes to level 0 in every channel
- * vanishes everywhere. Entry 0 is the engine-owned key. */
+ * backend, so an index that quantizes to black vanishes everywhere.
+ * Entry 0 is the engine-owned key. */
 #define P_SKY       1  /* dark blue */
 #define P_GRASS     2  /* green */
 #define P_GRASS_HI  3  /* lighter green */
@@ -135,8 +140,8 @@ static const char *smoke_art[PUFF_SIZE] = {
     "................"
 };
 
-/* smoke_px: the blit presentation (indices, 0 = passthrough).
- * smoke_shape: every smoke pixel's bit (the erase mask, ink 0).
+/* smoke_px: the blit presentation (indices, backdrop = passthrough).
+ * smoke_shape: every smoke pixel's bit (the erase mask, ink backdrop).
  * smoke_stipple: checkerboard of the shape (the fallback mask). */
 static u8 smoke_px[PUFF_SIZE * PUFF_SIZE];
 static u8 smoke_shape[PUFF_SIZE * 2];
@@ -151,7 +156,9 @@ static const u8 puff_x[PUFF_N] = { 40, 116, 192 };
 static const u8 puff_speed[PUFF_N] = { 1, 2, 3 };
 static i16 puff_y[PUFF_N];
 
-/** 0 = stipple fallback, 1 = hardware blend. Set once at init. */
+/** 0 = stipple presentation, 1 = hardware blend. Set once at init:
+ * hardware blend only when the core has it AND the player has not
+ * forced stipple with the toggle (see on_update). */
 static u8 smoke_blended;
 
 /**
@@ -193,18 +200,39 @@ static void puff_draw(u8 i)
     }
 }
 
+/**
+ * \brief Switch presentations and repaint the whole effect.
+ *
+ * Shared by init and the runtime toggle: the backdrop the whole frame
+ * decodes against depends on the presentation, so a switch rebuilds
+ * the arrays and clears both layers' stale pixels.
+ */
+static void presentation_apply(void)
+{
+    u8 i;
+
+    smoke_backdrop = smoke_blended ? P_SMOKE_MID : 0;
+    smoke_build();
+
+    /* Layer 2 starts at the backdrop: key-0 transparent over the
+     * battlefield in the stipple presentation; the BIAS neutral in the
+     * blended one (neutral + tilemap - 5 = tilemap). */
+    atma_gfx_clear(smoke_backdrop);
+    atma_gfx_layer_blend(smoke_blended ? ATMA_BLEND_BIAS : ATMA_BLEND_OFF);
+
+    for (i = 0; i < PUFF_N; ++i) {
+        puff_y[i] = (i16)(30 + i * 55);
+        puff_draw(i);
+    }
+}
+
 static void on_init(void)
 {
     u8 col, row;
-    u8 i;
 
-    /* The one branch: hardware blend when the core has it, stipple
-     * otherwise. Decided first: the backdrop the art decodes against
-     * depends on it. */
+    /* Hardware blend when the core has it; the player can force the
+     * stipple look at runtime with the toggle (on_update). */
     smoke_blended = (atma_gfx_caps() & ATMA_GFX_CAP_BLEND_BIAS) != 0;
-    smoke_backdrop = smoke_blended ? P_SMOKE_MID : 0;
-
-    smoke_build();
 
     /* Battlefield palette. Entry 0 stays engine-owned (the key). */
     atma_gfx_palette_set(P_SKY,       0,   0, 110);
@@ -239,23 +267,19 @@ static void on_init(void)
         }
     }
 
-    /* Layer 2 starts at the backdrop: key-0 transparent over the
-     * battlefield in the stipple presentation; the BIAS neutral in the
-     * blended one (neutral + tilemap - 5 = tilemap). */
-    atma_gfx_clear(smoke_backdrop);
-
-    /* Stale art must not linger: each frame erases the puffs at their
-     * old spots through the shape mask before redrawing. */
-    if (smoke_blended) atma_gfx_layer_blend(ATMA_BLEND_BIAS);
-
-    for (i = 0; i < PUFF_N; ++i) {
-        puff_y[i] = (i16)(30 + i * 55);
-        puff_draw(i);
-    }
+    presentation_apply();
 }
 
 static void on_update(void)
 {
+    /* FIRE2 (M): flip presentations live. The stipple look is a real
+     * option, not just an old-core degrade: an aesthetic choice, or
+     * per-effect (some art stippled, some blended). */
+    if (atma_input_pressed() & ATMA_BTN_FIRE2) {
+        smoke_blended = !smoke_blended;
+        presentation_apply();
+    }
+
     if (atma_input_pressed() & ATMA_BTN_START) atma_quit();
 }
 
