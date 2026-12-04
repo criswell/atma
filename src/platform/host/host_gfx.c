@@ -28,13 +28,13 @@
  * the logical pixel grid just like Next hardware, instead of gliding over
  * sub-pixel window positions.
  *
- * The background is a byte-per-pixel Layer 2 model, not a draw list: clear
- * and hline write palette indices into l2_vram, and end_frame resolves the
+ * Layer 2 is a byte-per-pixel memory model, not a draw list: clear and
+ * hline write palette indices into l2_vram, and end_frame resolves the
  * bytes against the live palette into a texture composited under the
  * sprites. That matches the Next, where Layer 2 is persistent memory the
- * display reads every scanline: background drawn once in on_init survives
- * every frame, and mid-run palette edits recolor it. Drawing into l2_vram
- * works from anywhere, including before the first begin_frame.
+ * display reads every scanline: content drawn once in on_init survives
+ * every frame, and mid-run palette edits recolor it. Drawing into
+ * l2_vram works from anywhere, including before the first begin_frame.
  *
  * Palette discipline: the host is not more capable than the Next. Colors
  * are quantized to the Next's 9-bit RGB333 (see palette_quantize below), so
@@ -491,11 +491,11 @@ void atma_gfx_end_frame(void)
             tilemap_draw();
         }
 
-        /* Layer 2 scanout: composite the background under the sprites. The
-         * background persists in l2_vram across frames, so whatever the
-         * game painted last (whenever it painted it) is what shows here;
-         * sprites with byte 0 transparent let it through, the rest cover
-         * it. */
+        /* Layer 2 scanout: composite Layer 2 under the sprites. Layer 2
+         * persists in l2_vram across frames, so whatever the game
+         * painted last (whenever it painted it) is what shows here;
+         * sprites with byte 0 transparent let it through, the rest
+         * cover it. */
         if (l2_dirty) l2_resolve();
         SDL_SetTextureBlendMode(l2_tex, SDL_BLENDMODE_BLEND);
         SDL_RenderTexture(renderer, l2_tex, NULL, NULL);

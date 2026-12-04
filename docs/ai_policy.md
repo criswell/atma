@@ -100,3 +100,6 @@ standards for C API documentation, so I let AI do that. These uses are minor,
 and are me automating tedium.
 * *Code review*: In software engineering code review is how you take good code
 and make it great. Having an AI review your code can only make it better.
+* *Refactoring comments/docs*: API has been in flux during early development,
+I have leaned on my AI to help keep my comments and docs up-to-date (mostly by
+pointing it to errors and asking it to find and fix those doc errors everywhere).
