@@ -96,8 +96,9 @@
 #define ATMA_TILEMAP_OVER_ULA     0x01
 #define ATMA_TILEMAP_40X32        0x00
 
-#define ZXN_REG_TILEMAP_X_OFFSET 0x2F
-#define ZXN_REG_TILEMAP_Y_OFFSET 0x30
+#define ZXN_REG_TILEMAP_OFFSET_X_MSB 0x2F
+#define ZXN_REG_TILEMAP_OFFSET_X_LSB 0x30
+#define ZXN_REG_TILEMAP_OFFSET_Y     0x31
 
 static u8 slot1_mapped_page = 0xFF; /* none yet */
 
@@ -683,16 +684,31 @@ void atma_gfx_tilemap_enable(u8 on)
     ZXN_WRITE_REG(ZXN_REG_TILEMAP_CONTROL, control);
 }
 
+static u16 tilemap_wrap_scroll(i16 value, u16 extent)
+{
+    i32 wrapped = (i32)value % extent;
+    if (wrapped < 0) wrapped += extent;
+    return (u16)wrapped;
+}
+
 void atma_gfx_tilemap_scroll(i16 x, i16 y)
 {
     u16 map_x = tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8);
     u16 map_y = tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8);
 
-    u16 hw_x = (ATMA_TILEMAP_RING * 8 + map_x)
-               % (ATMA_TILEMAP_W * 8);
-    u16 hw_y = (ATMA_TILEMAP_RING * 8 + map_y)
-               % (ATMA_TILEMAP_H * 8);
+    /* atma scroll 0 = the classic framing, so the window starts
+     * RING*8 pixels into the map. Sign convention: +x pans the
+     * window rightward through the map. If the ruler demo shows the
+     * world moving the wrong way, negate map_x / map_y here and
+     * nowhere else. */
+    u16 hw_x = (ATMA_TILEMAP_RING * 8 + map_x) % (ATMA_TILEMAP_W * 8);
+    u16 hw_y = (ATMA_TILEMAP_RING * 8 + map_y) % (ATMA_TILEMAP_H * 8);
 
-    ZXN_WRITE_REG(ZXN_REG_TILEMAP_X_OFFSET, (u8)hw_x);
-    ZXN_WRITE_REG(ZXN_REG_TILEMAP_Y_OFFSET, (u8)hw_y);
+    /* X is a 10-bit value split across two registers: MSB (bits 1-0,
+     * only bit 0 meaningful in 40-col mode) and LSB (bits 7-0). Y is
+     * 0-255 in one register. The u8 casts lose nothing; the value
+     * spans the pair. */
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_X_MSB, (u8)((hw_x >> 8) & 0x01));
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_X_LSB, (u8)(hw_x & 0xFF));
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_Y,     (u8)(hw_y & 0xFF));
 }
