@@ -10,7 +10,7 @@ definitions reflect that.
 
 The ZX Spectrum Next provides a layer that recreates classic ZX Spectrum
 graphics and adds high-resolution, low-resolution, and expanded color modes.
-This layer is called the ULA.
+The Next calls this layer the ULA.
 
 In `atma` the ULA is an _engine-owned backdrop_. It exists so the composite
 has a floor, the engine zeroes it at init and exposes no API.
@@ -25,22 +25,25 @@ TODO: We plan on exposing the ULA for backdrop graphics in the future.
 Layer 2 is the bitmap that the engine's write primitives (clear, hline, pixel,
 blit, mask) change.
 
-### Display Specifications
+### Specifications
 
 * *Resolution*: 256x192 pixels, over the standard ULA screen area.
-* *Double Buffering*: Layer 2 supports double buffering.
+* *Double Buffering*: The hardware supports double buffering for Layer 2.
+  `atma` does not expose it yet.
 * *Color Palette*: Pixels select colors from a 256-entry palette chosen from
-  the 512-color system palette. There can be two independent layer 2 palettes.
-  - Layer 2 pixels are absolute indices.
+  the 512-color system palette. The hardware holds two Layer 2 palettes.
+  `atma` writes one shared table (see Default Ordering).
+  - Layer 2 pixels are absolute indices. The palette-offset nibble is a
+    tilemap attribute. It does not apply here.
 * *Hardware Scrolling*: TODO
 
 ## Tilemap
 
 A character-grid system that draws scrollable game maps using small 8x8 pixel
-tiles. Unlike a full-screen bitmap, the screen is built from a compact grid
-of tile index numbers.
+tiles. Unlike a full-screen bitmap, the tilemap stores a compact grid of tile
+index numbers. The display builds the screen from them.
 
-### Display Specifications
+### Specifications
 
 * *Color Depth*: Tiles use 4 bits per pixel (16 colors), or 32 bytes per 8x8
   tile.
@@ -58,30 +61,34 @@ of tile index numbers.
 ## Fallback
 
 The fallback "layer" is really just a color. Where every layer above is
-transparent, the fallback color shows. Init writes it black.
+transparent, the fallback color appears. Init writes it black.
 
 ## Sprite Layer
 
-The sprite layer is a graphics subsystem that draws and moves up to 128
-independent objects on the screen. It is hardware accelerated on platforms
-where that is possible.
+The sprite layer is a graphics subsystem that draws and moves independent
+objects on the screen. It is hardware accelerated on platforms where that is
+possible.
 
-### Display Specifications
+### Specifications
 
-* *Maximum Count*: The system controls up to 128 sprites.
+* *Maximum Count*: `atma` exposes 64 sprite slots (`ATMA_MAX_SPRITES`). The
+  Next's slot register addresses 128. The engine caps at 64, the useful set
+  with the pattern and scanline limits.
 * *Scanline Limit*: ZXN hardware displays at least 100 sprites on a single
-  horizontal scanline. While some platforms may surpass this, you should strive
-  to keep this limit in your project.
+  horizontal scanline (at 16x16). Some platforms may surpass this. Keep the
+  sprite count on a scanline below 100.
 * *Display Area*: The sprite canvas measures 320x256 pixels. This area covers
   the standard 256x192 ULA screen and extends 32 pixels into the border on
   every side.
 * *Sprite Size*: Each standard sprite measures 16x16 pixels.
-* *Color Depth*: Memory holds 64 patterns in 8-bit mode (256 colors).
+* *Color Depth*: Memory holds 64 patterns in 8-bit mode (256 colors), or 128
+  patterns in 4-bit mode (16 colors). `atma` supports both
+  (`ATMA_MAX_PATTERNS_8BIT` = 64, 4-bit cap 128).
 * *Color Palette*: Each pixel selects a color from a 512-color palette.
 
 ### Sprite Transformations
 
-`atma` can modify sprites without changing the pattern data in memory:
+The hardware can transform sprites without new pattern data:
 
 * *Scaling*: A sprite can be stretched by 2x, 4x, or 8x along the horizontal
   and vertical axes.
@@ -90,6 +97,10 @@ where that is possible.
 * *Composite Sprites*: You can link multiple sprites into one anchor sprite.
   When the anchor sprite moves, scales, or rotates, all linked sprites move
   together as one large object.
+
+`atma` exposes mirroring (`ATMA_SPR_MIRROR_X`, `ATMA_SPR_MIRROR_Y`) and
+rotation (`ATMA_SPR_ROTATE`). Scaling and composite sprites are hardware
+features. The engine does not expose them.
 
 
 # Default Ordering (How they fit together)
@@ -115,7 +126,7 @@ arrangement at init. It is the only arrangement the API exposes.
 # Re-ordering the layers (TODO)
 
 The hardware supports six layer orderings (NextReg 0x15 bits 4-2). atma does
-not expose them yet; see the stack section above for the default.
+not expose them yet. See the stack section above for the default.
 
 Planned: atma_gfx_layer_order() will select between a small set of orderings.
 This section will document them, with the traps that each ordering carries for
