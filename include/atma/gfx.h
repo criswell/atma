@@ -315,7 +315,8 @@ void atma_gfx_mask(i16 x, i16 y, u8 w, u8 h, const u8 *mask, u8 ink);
  *
  *  \param pixels Row-major indices, w*h entries. Index 0 means "skip":
  *         the background pixel is left untouched, the same transparency
- *         convention sprites use (gfx.h:92-96). Any other index overwrites.
+ *         convention sprites use (the ATMA_TILE_* entry flags above). Any
+ *         other index overwrites.
  *  \param w, h  Rectangle size, up to 255 each; compose a full-width
  *         fill from hline.
  *  Rectangles are clipped to the screen; a wholly off-screen blit draws
@@ -383,10 +384,11 @@ int atma_gfx_tile_set(u8 tile, const u8 *pixels);
 /**
  * \brief Write one tilemap cell.
  *
- * Coordinates are tilemap-local screen-cell coordinates. (0,0) is the
- * top-left visible cell. The engine-owned 40x32 map also includes a
- * 4-cell ring around the visible 32x24 screen, with ring coordinates
- * from -4 through 35 and -4 through 27.
+ * Coordinates are tilemap-local map-relative coordinates. (0,0) is the
+ * map origin; the visible window's top-left cell sits at the current
+ * scroll offset (atma_gfx_tilemap_scroll). The engine-owned 40x32 map
+ * also includes a 4-cell ring around the visible 32x24 screen, with
+ * ring coordinates from -4 through 35 and -4 through 27.
  *
  * The entry uses the encoding documented at the ATMA_TILE_* macros:
  * one u16, tile number in the low byte, attributes above. Entry 0 is
@@ -396,8 +398,8 @@ int atma_gfx_tile_set(u8 tile, const u8 *pixels);
  * The write is clipped silently to the 40x32 backing map; a wholly
  * out-of-map cell does nothing.
  *
- * \param col Destination map column, screen-cell coordinates.
- * \param row Destination map row, screen-cell coordinates.
+ * \param col Destination map column, map-cell coordinates.
+ * \param row Destination map row, map-cell coordinates.
  * \param entry Tilemap entry: tile number with ATMA_TILE_* attributes.
  */
 void atma_gfx_tilemap_cell(i16 col, i16 row, u16 entry);
@@ -406,7 +408,7 @@ void atma_gfx_tilemap_cell(i16 col, i16 row, u16 entry);
  * \brief Write a rectangular group of tilemap cells.
  *
  * \p entries is row-major: entries[row * w + col], col changing fastest.
- * Destination coordinates are screen-cell coordinates, i16 allows the
+ * Destination coordinates are map-relative coordinates, i16 allows the
  * ring and partially off-map rectangles to be used naturally.
  *
  * Clipping adjusts each row's start and visible width, but the source
@@ -417,8 +419,8 @@ void atma_gfx_tilemap_cell(i16 col, i16 row, u16 entry);
  * Entry 0 is a real cell containing tile 0 and attribute 0; it always
  * overwrites. A wholly out-of-map rectangle does nothing.
  *
- * \param col Destination left edge, in screen-cell coordinates.
- * \param row Destination top edge, in screen-cell coordinates.
+ * \param col Destination left edge, in map-cell coordinates.
+ * \param row Destination top edge, in map-cell coordinates.
  * \param w Source rectangle width in cells.
  * \param h Source rectangle height in cells.
  * \param entries Row-major tilemap entries, w*h values.
@@ -436,6 +438,27 @@ void atma_gfx_tilemap_cells(i16 col, i16 row, u8 w, u8 h,
  * \param on Nonzero enables the tilemap; zero disables it.
  */
 void atma_gfx_tilemap_enable(u8 on);
+
+/**
+ * \brief Set the tilemap scroll offset.
+ *
+ * The visible core shows the map starting at map pixel (x, y); both
+ * axes wrap. The call jumps the view immediately; scrolling is the
+ * caller calling again with new offsets. There is no animation.
+ *
+ * The offsets reduce modulo the map surface (ATMA_TILEMAP_W * 8 by
+ * ATMA_TILEMAP_H * 8), so every value, including negatives, lands on
+ * the same position on every backend. Games never handle wrap.
+ *
+ * \param x, y Map pixel offsets, applied to the whole tilemap surface.
+ *
+ * \remark The visible 256x192 core shows the map region starting at
+ *         map pixel (ATMA_TILEMAP_RING * 8 + x, ATMA_TILEMAP_RING * 8
+ *         + y). The call is stateless from the game's perspective: set
+ *         it any time; there is no batching, no flush, no per-frame
+ *         obligation.
+ */
+void atma_gfx_tilemap_scroll(i16 x, i16 y);
 
 /**
  * \brief Survey this machine's display features, once.
