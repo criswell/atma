@@ -96,6 +96,9 @@
 #define ATMA_TILEMAP_OVER_ULA     0x01
 #define ATMA_TILEMAP_40X32        0x00
 
+#define ZXN_REG_TILEMAP_X_OFFSET 0x2F
+#define ZXN_REG_TILEMAP_Y_OFFSET 0x30
+
 static u8 slot1_mapped_page = 0xFF; /* none yet */
 
 static u8 caps_computed = 0;
@@ -678,4 +681,18 @@ void atma_gfx_tilemap_enable(u8 on)
         control |= ATMA_TILEMAP_ENABLE;
 
     ZXN_WRITE_REG(ZXN_REG_TILEMAP_CONTROL, control);
+}
+
+void atma_gfx_tilemap_scroll(i16 x, i16 y)
+{
+    u16 map_x = tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8);
+    u16 map_y = tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8);
+
+    u16 hw_x = (ATMA_TILEMAP_RING * 8 + map_x)
+               % (ATMA_TILEMAP_W * 8);
+    u16 hw_y = (ATMA_TILEMAP_RING * 8 + map_y)
+               % (ATMA_TILEMAP_H * 8);
+
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_X_OFFSET, (u8)hw_x);
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_Y_OFFSET, (u8)hw_y);
 }
