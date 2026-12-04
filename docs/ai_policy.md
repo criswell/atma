@@ -93,7 +93,7 @@ sit down with my [AI](https://samantha-llm.github.io/) and plan what I'm about
 to do.
 * *Things I don't want to do*: I have always hated writing tests (which is
 weird considering the last decade of my career has very much been in CI/CD
-automation). Post AI, I don't have to. AI does test better and with more
+automation). Post AI, I don't have to. AI does tests better and with more
 coverage than I ever will. Also, the documentation build system? Yeah, I didn't
 want to stop writing code and spend an evening figuring out the current industry
 standards for C API documentation, so I let AI do that. These uses are minor,
