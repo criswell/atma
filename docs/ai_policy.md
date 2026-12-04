@@ -9,7 +9,7 @@ The TL;DR, if you don't wanna read all that, is:
 
 * I wont be using AI, personally, for anything other than code review related
   tasks.
-* I have zero problem is contributors use AI in their contributions. All I care
+* I have zero problem if contributors use AI in their contributions. All I care
   is that the code is good.
 
 # Can AI be used for contributions to atma?
@@ -25,6 +25,9 @@ PASCAL (and as someone who has worked as a software engineer since 1989, I can
 make that comparison definitively).
 
 The world has shifted, best get with the future or be left in the past.
+
+Nothing short of a [Butlerian Jihad](https://dune.fandom.com/wiki/Butlerian_Jihad)
+is going to change that.
 
 ## Software developer burnout with AI
 
