@@ -5,8 +5,13 @@
 /**
  * \file gfx.h
  * \brief Graphics seam: screen clear, scanlines, palette, hardware
- *        sprites, background pixel/blit and the text renderer's font
- *        format.
+ *        sprites, Layer 2 pixel/blit writes and the text renderer's
+ *        font format.
+ *
+ * The engine's display stack, back to front: ULA, tilemap, Layer 2,
+ * sprites. "Background" in this header always means Layer 2, the
+ * bitmap the pixel/blit primitives write. docs/graphics_layers.md is
+ * the guide to the stack.
  */
 
 #ifndef ATMA_GFX_H
@@ -14,12 +19,12 @@
 
 /**
  * \defgroup gfx Graphics
- * \brief Background fills, pixel/blit writes, the shared palette,
+ * \brief Layer 2 fills, pixel/blit writes, the shared palette,
  *        hardware sprites and text.
  *
- * Deliberately minimal: background fills, two background write
- * primitives (pixel, blit) and hardware sprites, which every target
- * machine (and Layer 2 on the Next) can do. Richer primitives belong in
+ * Deliberately minimal: Layer 2 fills, two Layer 2 write primitives
+ * (pixel, blit) and hardware sprites, which every target machine can
+ * do. Richer primitives belong in
  * game code or a helper layer on top; the text renderer (src/core/text.c)
  * is the first such helper, built on the blit, with its font format
  * defined below.
@@ -119,8 +124,8 @@
  * demo's font). The format:
  *
  * - glyph data is one packed byte per row, bit 7 = leftmost pixel,
- *   bit 0 = rightmost; set bit = ink pixel, clear bit = background
- *   shows through;
+ *   bit 0 = rightmost; set bit = ink pixel, clear bit = the existing
+ *   pixel shows through;
  * - one glyph occupies h row-bytes, glyphs laid out glyph-major
  *   (consecutive rows of one glyph together, then the next glyph), so
  *   glyph G's first row is glyphs[(G - first) * h];
@@ -167,11 +172,12 @@ u8 atma_gfx_begin_frame(void);
 void atma_gfx_end_frame(void);
 
 /**
- * \brief Fill the screen with a palette index.
+ * \brief Fill Layer 2 with a palette index.
  *
- * Writes the background layer, wherever the call comes from: on every
- * backend this is persistent memory the display keeps reading, so a fill
- * in the init callback survives all frames until overdrawn.
+ * Writes Layer 2, wherever the call comes from: on every backend this
+ * is persistent memory the display keeps reading, so a fill in the
+ * init callback survives all frames until overdrawn. Layer 2 is the
+ * bitmap between the tilemap and the sprites in the display stack.
  *
  * \param color Palette index to fill with.
  */
@@ -181,7 +187,7 @@ void atma_gfx_clear(u8 color);
  * \brief Fill one full-width scanline with a palette index.
  *
  * Cheap on every target; enough for gradients and raster bars. Like
- * atma_gfx_clear, writes persistent background memory.
+ * atma_gfx_clear, writes persistent Layer 2 memory.
  *
  * \param y Scanline, 0..screen_h-1.
  * \param color Palette index to fill with.
@@ -291,9 +297,9 @@ void atma_gfx_sprite_set(u8 slot, i16 x, i16 y, u8 pattern, u8 flags);
  */
 void atma_gfx_sprite_hide(u8 slot);
 
-/** \brief Set one background pixel to a palette index.
+/** \brief Set one Layer 2 pixel to a palette index.
  *
- *  Writes persistent background memory, like clear/hline. Coordinates
+ *  Writes persistent Layer 2 memory, like clear/hline. Coordinates
  *  off-screen are clipped silently (the sprite_set guard convention).
  */
 void atma_gfx_pixel(i16 x, i16 y, u8 color);
@@ -306,15 +312,15 @@ void atma_gfx_pixel(i16 x, i16 y, u8 color);
  *         directly. Padding bits in a row's last byte are ignored.
  *  \param ink Palette index written where a bit is 1. Unlike blit, 0 is
  *         allowed here: this is the only way to erase through a shape.
- *  Bits that are 0 leave the background untouched. Clipped to the
+ *  Bits that are 0 leave the Layer 2 pixel untouched. Clipped to the
  *  screen, like blit.
  */
 void atma_gfx_mask(i16 x, i16 y, u8 w, u8 h, const u8 *mask, u8 ink);
 
-/** \brief Write a rectangle of palette indices into the background.
+/** \brief Write a rectangle of palette indices into Layer 2.
  *
  *  \param pixels Row-major indices, w*h entries. Index 0 means "skip":
- *         the background pixel is left untouched, the same transparency
+ *         the Layer 2 pixel is left untouched, the same transparency
  *         convention sprites use (the ATMA_TILE_* entry flags above). Any
  *         other index overwrites.
  *  \param w, h  Rectangle size, up to 255 each; compose a full-width
@@ -326,15 +332,15 @@ void atma_gfx_blit(i16 x, i16 y, u8 w, u8 h, const u8 *pixels);
 
 /** \brief Draw one line of text in the engine font format.
  *
- *  Ink-only: glyph pixels are written, background pixels are skipped,
- *  so text sits on whatever the background already shows. Characters
+ *  Ink-only: glyph pixels are written, Layer 2 pixels are skipped,
+ *  so text sits on whatever Layer 2 already shows. Characters
  *  outside the font's first..first+count range advance the pen without
  *  drawing. No newline handling: one call, one line, caller loops.
  *
- *  Text writes persistent background memory: draw once from init for a
+ *  Text writes persistent Layer 2 memory: draw once from init for a
  *  fixed label, or from render() for a changing score. Redrawing over
  *  old text without erasing leaves ghost pixels; erase first with
- *  hline() rows of the background index (blit itself can never write
+ *  hline() rows of the backdrop index (blit itself can never write
  *  index 0: 0 always means skip).
  *
  *  The font is passed explicitly on every call, so any number of fonts
