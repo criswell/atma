@@ -76,6 +76,7 @@
 #define ZXN_REG_TILEMAP_DEFAULT_ATTR 0x6C
 #define ZXN_REG_TILEMAP_MAP_BASE 0x6E
 #define ZXN_REG_TILEMAP_DEFS_BASE 0x6F
+#define ZXN_REG_TILEMAP_CLIP 0x1B /* Clip window, tilemap */
 
 /** Tilemap first palette select (NR 0x43 bits 6-4 = 011) is not in
  * z88dk's arch/zxn.h either. */
@@ -308,6 +309,17 @@ void atma_gfx_init(void)
      * Init owns every bit of this register; enable() preserves them. */
     ZXN_WRITE_REG(ZXN_REG_TILEMAP_CONTROL,
                   ATMA_TILEMAP_ENABLE | ATMA_TILEMAP_OVER_ULA);
+
+    /* Clip the tilemap to the 256x192 core. Coordinates are tilemap-
+     * surface pixels: the core starts 32px in, and X register units
+     * cover 2px each (internal doubling for 80-col support). Reset
+     * (0,159,0,255) shows the whole surface including border; this
+     * window keeps scrolled ring content out of the border. */
+    ZXN_WRITE_REG(ZXN_REG_CLIP_CONTROL, 0x08); /* reset tilemap clip index */
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_CLIP, 16);   /* X1:  32px border, doubled */
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_CLIP, 143);  /* X2:  last core column 287 */
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_CLIP, 32);   /* Y1:  32px border */
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_CLIP, 223);  /* Y2:  last core row */
 
     /* The engine-owned tile definitions and map start zeroed: un-uploaded
      * tiles render blank, and the zeroed map shows tile 0 everywhere,
