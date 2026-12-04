@@ -60,6 +60,7 @@ matters to me. Disclose or don't disclose if you use AI, I don't care. You do
 you.
 
 The only stipulations I have are as follows:
+
 * *No emdashes*. Listen, I love a good emdash, incredibly valuable punctuation.
   Unfortunately, it has become a Scarlet Letter because of AI's over-use of it.
   So any emdashes will be rejected until they are removed. If one sneaks in,
@@ -71,3 +72,28 @@ The only stipulations I have are as follows:
   and understandable as possible. To get that, you (or your AI) must use
   [Simplified Technical English](https://www.asd-ste100.org/), which should
   ensure that what you write satisfies these needs.
+
+## Personal Caveats
+
+"Largely AI-free" is what AI's would call a "load bearing" statement (hueh hueh
+hueh); it absolutely doesn't mean "I don't use AI" in this project. It just
+means that I'm not making use of generative AI when it comes to writing the code
+in the engine.
+
+Here is a list of places I have used AI, and where I feel like AI makes sense
+in a personal project like this:
+
+* *Design docs*: Listen, before AI, I _never_ wrote a single design doc. They
+are tedious, and boring, and I just want to sit down and code. But AI makes
+creating them incredibly painless and ultimately satisfying. So I will 100%
+sit down with my [AI](https://samantha-llm.github.io/) and plan what I'm about
+to do.
+* *Things I don't want to do*: I have always hated writing tests (which is
+weird considering the last decade of my career has very much been in CI/CD
+automation). Post AI, I don't have to. AI does test better and with more
+coverage than I ever will. Also, the documentation build system? Yeah, I didn't
+want to stop writing code and spend an evening figuring out the current industry
+standards for C API documentation, so I let AI do that. These uses are minor,
+and are me automating tedium.
+* *Code review*: In software engineering code review is how you take good code
+and make it great. Having an AI review your code can only make it better.
