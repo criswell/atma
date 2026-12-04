@@ -77,6 +77,7 @@
 #define ZXN_REG_TILEMAP_MAP_BASE 0x6E
 #define ZXN_REG_TILEMAP_DEFS_BASE 0x6F
 #define ZXN_REG_TILEMAP_CLIP 0x1B /* Clip window, tilemap */
+#define ZXN_REG_CLIP_CONTROL 0x1C /* Clip window index resets */
 
 /** Tilemap first palette select (NR 0x43 bits 6-4 = 011) is not in
  * z88dk's arch/zxn.h either. */
