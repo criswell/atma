@@ -10,8 +10,7 @@ definitions reflect that.
 
 The ZX Spectrum Next provides a layer that recreates classic ZX Spectrum
 graphics and adds high-resolution, low-resolution, and expanded color modes.
-This layer is called the ULA, and `atma` provides abstractions for working with
-it.
+This layer is called the ULA.
 
 In `atma` the ULA is an _engine-owned backdrop_. It exists so the composite
 has a floor, the engine zeroes it at init and exposes no API.
@@ -23,8 +22,8 @@ TODO: We plan on exposing the ULA for backdrop graphics in the future.
 
 ## Layer 2
 
-Layer 2 is the "background" layer of the API. It has persistent VRAM; write
-once (often in init) and it shows every frame until overdrawn.
+Layer 2 is the bitmap that the engine's write primitives (clear, hline, pixel,
+blit, mask) change.
 
 ### Display Specifications
 
@@ -32,6 +31,7 @@ once (often in init) and it shows every frame until overdrawn.
 * *Double Buffering*: Layer 2 supports double buffering.
 * *Color Palette*: Pixels select colors from a 256-entry palette chosen from
   the 512-color system palette. There can be two independent layer 2 palettes.
+  - Layer 2 pixels are absolute indices.
 * *Hardware Scrolling*: TODO
 
 ## Tilemap
@@ -57,8 +57,8 @@ of tile index numbers.
 
 ## Fallback
 
-The fallback "layer" is really just a color. This is the color that shows
-where underneath the other layers when a pixel is transparent.
+The fallback "layer" is really just a color. Where every layer above is
+transparent, the fallback color shows. Init writes it black.
 
 ## Sprite Layer
 
@@ -76,8 +76,7 @@ where that is possible.
   the standard 256x192 ULA screen and extends 32 pixels into the border on
   every side.
 * *Sprite Size*: Each standard sprite measures 16x16 pixels.
-* *Color Depth*: Memory holds 64 patterns in 8-bit mode (256 colors) or 128
-  patterns in 4-bit mode (16 colors). TODO: Check if we support that in atma.
+* *Color Depth*: Memory holds 64 patterns in 8-bit mode (256 colors).
 * *Color Palette*: Each pixel selects a color from a 512-color palette.
 
 ### Sprite Transformations
@@ -95,7 +94,9 @@ where that is possible.
 
 # Default Ordering (How they fit together)
 
-By default, `atma` orders these layers thusly:
+The compositor resolves every pixel separately, every frame. The first opaque
+pixel from the top of the table wins. The table is a priority order, not a
+paint order.
 
 | Z-order | Layer | Key (transparency rule) |
 | --- | --- | --- |
@@ -105,6 +106,12 @@ By default, `atma` orders these layers thusly:
 | 4 | ULA | zeroed by init, black |
 | 5 (bottom) | Fallback (NR 0x4A) | black, written by init |
 
+The hardware selects this order (NextReg 0x15, bits 4-2). atma pins this
+arrangement at init. It is the only arrangement the API exposes.
+
+> NOTE: Palette entry 0 is engine-owned. It is the transparency entry, and is
+> common in every palette, keeping the transparency in your table stable.
+
 # Re-ordering the layers (TODO)
 
 The hardware supports six layer orderings (NextReg 0x15 bits 4-2). atma does
@@ -113,3 +120,7 @@ not expose them yet; see the stack section above for the default.
 Planned: atma_gfx_layer_order() will select between a small set of orderings.
 This section will document them, with the traps that each ordering carries for
 text, sprites and blending.
+
+# Debugging
+
+TODO
