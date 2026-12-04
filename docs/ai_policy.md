@@ -40,7 +40,7 @@ the puzzle". We enjoyed sitting at a blank slate, with an idea of what we were
 trying to create, and figuring out the code that gets us there.
 
 In a post-AI world, most of this is now done by the LLM. I'm not talking about
-"vibe coding" (call it "no true scottsman falacy", but I don't consider "vibe
+"vibe coding" (call it "no true scottsman" fallacy, but I don't consider "vibe
 coding" to be actual software engineering), I'm talking about using the LLM
 _as a tool_ in your development tool chain. The point is, a sizeable chunk
 of what used to be "fun" for people like me is now handled by AI, which makes
