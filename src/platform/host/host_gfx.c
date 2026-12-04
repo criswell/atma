@@ -282,50 +282,54 @@ static void palette_flush(void)
  *  called externally */
 static void tilemap_resolve(void)
 {
-    int row, col, sy, sx;
+    int screen_y, screen_x;
 
-    for (row = 0; row < ATMA_TILEMAP_VISIBLE_H; ++row) {
-        for (col = 0; col < ATMA_TILEMAP_VISIBLE_W; ++col) {
-            u16 entry = tilemap_entries[
-                (row + ATMA_TILEMAP_RING) * ATMA_TILEMAP_W +
-                (col + ATMA_TILEMAP_RING)];
+    for (screen_y = 0; screen_y < ATMA_SCREEN_H; ++screen_y) {
+        for (screen_x = 0; screen_x < ATMA_SCREEN_W; ++screen_x) {
+            const int map_w = ATMA_TILEMAP_W * 8;
+            const int map_h = ATMA_TILEMAP_H * 8;
+            int map_px = (ATMA_TILEMAP_RING * 8 +
+                          tilemap_scroll_x + screen_x) % map_w;
+            int map_py = (ATMA_TILEMAP_RING * 8 +
+                          tilemap_scroll_y + screen_y) % map_h;
+            int cell_x = map_px / 8;
+            int cell_y = map_py / 8;
+            int dx = map_px & 7;
+            int dy = map_py & 7;
+            u16 entry = tilemap_entries[cell_y * ATMA_TILEMAP_W + cell_x];
             u8 tile = (u8)(entry & 0x00FF);
             u8 palette_base = (u8)((entry >> 8) & 0x00F0);
+            int src_x, src_y;
+            u8 packed, dot;
+            int pos = (screen_y * ATMA_SCREEN_W + screen_x) * 4;
 
-            for (sy = 0; sy < 8; ++sy) {
-                for (sx = 0; sx < 8; ++sx) {
-                    int dx = sx;
-                    int dy = sy;
-                    u8 packed = tile_defs[tile][sy * 4 + sx / 2];
-                    u8 dot = (sx & 1) ? (packed & 0x0F) : (packed >> 4);
-                    int x, y, pos;
+            /* Undo the mirrors, which are applied after rotation. */
+            if (entry & ATMA_TILE_MIRROR_X) dx = 7 - dx;
+            if (entry & ATMA_TILE_MIRROR_Y) dy = 7 - dy;
 
-                    /* Transform source coordinates: rotate clockwise, then
-                     * apply the entry's mirror flags. */
-                    if (entry & ATMA_TILE_ROTATE) {
-                        dx = 7 - sy;
-                        dy = sx;
-                    }
-                    if (entry & ATMA_TILE_MIRROR_X) dx = 7 - dx;
-                    if (entry & ATMA_TILE_MIRROR_Y) dy = 7 - dy;
+            /* Invert the clockwise rotation used by the tile transform. */
+            if (entry & ATMA_TILE_ROTATE) {
+                src_x = dy;
+                src_y = 7 - dx;
+            } else {
+                src_x = dx;
+                src_y = dy;
+            }
 
-                    x = col * 8 + dx;
-                    y = row * 8 + dy;
-                    pos = (y * ATMA_SCREEN_W + x) * 4;
+            packed = tile_defs[tile][src_y * 4 + src_x / 2];
+            dot = (src_x & 1) ? (packed & 0x0F) : (packed >> 4);
 
-                    if (dot == 0) {
-                        tilemap_rgba[pos + 0] = 0;
-                        tilemap_rgba[pos + 1] = 0;
-                        tilemap_rgba[pos + 2] = 0;
-                        tilemap_rgba[pos + 3] = 0;
-                    } else {
-                        const SDL_Color *color = &palette[palette_base | dot];
-                        tilemap_rgba[pos + 0] = color->r;
-                        tilemap_rgba[pos + 1] = color->g;
-                        tilemap_rgba[pos + 2] = color->b;
-                        tilemap_rgba[pos + 3] = 255;
-                    }
-                }
+            if (dot == 0) {
+                tilemap_rgba[pos + 0] = 0;
+                tilemap_rgba[pos + 1] = 0;
+                tilemap_rgba[pos + 2] = 0;
+                tilemap_rgba[pos + 3] = 0;
+            } else {
+                const SDL_Color *color = &palette[palette_base | dot];
+                tilemap_rgba[pos + 0] = color->r;
+                tilemap_rgba[pos + 1] = color->g;
+                tilemap_rgba[pos + 2] = color->b;
+                tilemap_rgba[pos + 3] = 255;
             }
         }
     }
