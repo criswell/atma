@@ -92,6 +92,10 @@ static u8 tilemap_rgba[ATMA_SCREEN_W * ATMA_SCREEN_H * 4];
  *  ADD/BIAS run blend_resolve()'s CPU pass instead. */
 static u8 layer_blend_mode;
 
+/** Normalized offsets so no truncation */
+static u16 tilemap_scroll_x;
+static u16 tilemap_scroll_y;
+
 /**
  * \brief The Next's RGB333 color space: 3 bits of red, 3 of green, 3 of
  *        blue (9-bit color, 512 distinct values).
@@ -782,4 +786,19 @@ void atma_gfx_tilemap_cells(i16 col, i16 row, u8 w, u8 h, const u16 *entries)
             tilemap_entries[dst_offset + cell] = src[cell];
         }
     }
+}
+
+static u16 tilemap_wrap_scroll(i16 value, u16 extent)
+{
+    i32 wrapped = (i32)value % extent;
+    if (wrapped < 0) wrapped += extent;
+    return (u16)wrapped;
+}
+
+void atma_gfx_tilemap_scroll(i16 x, i16 y)
+{
+    tilemap_scroll_x = tilemap_wrap_scroll(
+        x, ATMA_TILEMAP_W * 8);
+    tilemap_scroll_y = tilemap_wrap_scroll(
+        y, ATMA_TILEMAP_H * 8);
 }
