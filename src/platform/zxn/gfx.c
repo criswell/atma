@@ -107,6 +107,18 @@ static u8 slot1_mapped_page = 0xFF; /* none yet */
 static u8 caps_computed = 0;
 static u32 cached_caps = 0;
 
+/* WARNING: the following order must match the definitions of
+ * ATMA_LAYER_PRIORITY_xxx in gfx.h
+ */
+static u8 priority_lookup = {
+    RSLS_LAYER_PRIORITY_SLU,
+    RSLS_LAYER_PRIORITY_LSU,
+    RSLS_LAYER_PRIORITY_SUL,
+    RSLS_LAYER_PRIORITY_LUS,
+    RSLS_LAYER_PRIORITY_USL,
+    RSLS_LAYER_PRIORITY_ULS
+};
+
 /**
  * \brief Map absolute MMU page \p mmu_page into slot 1 (0x2000-0x3FFF),
  * skipping the register write when that page already sits there.

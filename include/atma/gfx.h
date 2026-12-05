@@ -102,15 +102,34 @@
 /** @} */
 
 /**
- * \name
- * \brief
+ * \name Graphical layer priority flags
+ * \brief Portability flags for setting the graphical layer ordering
  *
- * Repeaty define above
+ * `atma` provides three graphical layers that are developer exposed,
+ * - (S) Sprite Layer, where the sprites live
+ * - (U) Tilemap Layer, where the tilemap lives, shares the ULA display pipleine
+ * - (L) Layer 2, for blitting with primatives, static objects, or loaded images
+ *
+ * The layer priority determines which layer sits at the top, middle, and
+ * bottom of the render chain. These flags are passed to `atma_gfx_layer_order()`
+ * to set the layer priority in the render chain.
+ *
+ * The default setting is `ATMA_LAYER_PRIORITY_SLU`, which places the sprite
+ * layer on top of layer 2 with the tilemap/ULA layer on the bottom.
+ *
+ * Full explanations of these layers (and others in the `atma` graphical
+ * pipeline) can be found in [Graphical Layers Explained](../graphics_layers.md).
  * @(
  */
 #define ATMA_LAYER_PRIORITY_SLU 0
 #define ATMA_LAYER_PRIORITY_LSU 1
+#define ATMA_LAYER_PRIORITY_SUL 2
+#define ATMA_LAYER_PRIORITY_LUS 3
+#define ATMA_LAYER_PRIORITY_USL 4
+#define ATMA_LAYER_PRIORITY_ULS 5
 /** @) */
+
+#define ATMA_MAX_LAYER_PRIORITIES 6
 
 /**
  * \name Graphics capability bits
@@ -161,6 +180,21 @@ typedef struct {
 void atma_gfx_init(void);
 /** \brief Core-side graphics shutdown, driven by the engine. */
 void atma_gfx_shutdown(void);
+
+/**
+ * \brief Set the graphics layer prioriity.
+ *
+ * Provided the backend supports it, this sets the graphical layer priority.
+ * Returns the actual priority set. If the return value is different from the
+ * requested value, that means that the backend does not support priority
+ * reassignment.
+ *
+ * \param priority The numerical value indicating the ordering of the layers.
+ *
+ * \return The actual layer order set. Depending upon the backend, this may or
+ * may not be what was requested.
+ */
+u8 atma_gfx_layer_order(u8 priority);
 
 /**
  * \brief Open the frame, bracketing each render callback.
