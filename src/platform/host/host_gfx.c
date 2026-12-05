@@ -91,6 +91,9 @@ static u8 tilemap_rgba[ATMA_SCREEN_W * ATMA_SCREEN_H * 4];
 /** Active ATMA_BLEND_* mode: OFF composites textures on the GPU stack,
  *  ADD/BIAS run blend_resolve()'s CPU pass instead. */
 static u8 layer_blend_mode;
+/** Selected front-to-back priority of the Next's sprite, Layer 2 and ULA
+ *  planes. The tilemap is rendered as part of the ULA plane. */
+static u8 layer_order = ATMA_LAYER_PRIORITY_SLU;
 
 /** Normalized offsets so no truncation */
 static u16 tilemap_scroll_x;
@@ -345,6 +348,101 @@ static void tilemap_draw(void)
     SDL_RenderTexture(renderer, tilemap_tex, NULL, NULL);
 }
 
+/** Draw Layer 2 at its position in the selected priority order. */
+static void layer2_draw(void)
+{
+    if (l2_dirty) l2_resolve();
+    SDL_SetTextureBlendMode(l2_tex, SDL_BLENDMODE_BLEND);
+    SDL_RenderTexture(renderer, l2_tex, NULL, NULL);
+}
+
+/** Draw the sprite plane, preserving the existing slot-order behavior. */
+static void sprites_draw(void)
+{
+    int i;
+
+    for (i = 0; i < ATMA_MAX_SPRITES; ++i) {
+        const sprite_state *s = &sprites[i];
+        SDL_FRect dst;
+        SDL_FlipMode flip = SDL_FLIP_NONE;
+        double angle = 0.0;
+
+        if (!s->visible || !patterns[s->pattern]) continue;
+
+        dst.x = s->x;
+        dst.y = s->y;
+        dst.w = pattern_w[s->pattern];
+        dst.h = pattern_h[s->pattern];
+        if (s->flags & ATMA_SPR_ROTATE) angle = 90.0;
+        if (s->flags & ATMA_SPR_MIRROR_X) flip |= SDL_FLIP_HORIZONTAL;
+        if (s->flags & ATMA_SPR_MIRROR_Y) flip |= SDL_FLIP_VERTICAL;
+        SDL_RenderTextureRotated(renderer, patterns[s->pattern], NULL, &dst,
+                                 angle, NULL, flip);
+    }
+}
+
+/**
+ * Draw normal (non-blended) layers back-to-front. The order constants name
+ * the hardware's front-to-back priority, so each case draws the reverse.
+ */
+static void layers_draw_in_order(void)
+{
+    switch (layer_order) {
+    case ATMA_LAYER_PRIORITY_LSU: /* L > S > U */
+        if (tilemap_enabled) tilemap_draw();
+        sprites_draw();
+        layer2_draw();
+        break;
+    case ATMA_LAYER_PRIORITY_SUL: /* S > U > L */
+        layer2_draw();
+        if (tilemap_enabled) tilemap_draw();
+        sprites_draw();
+        break;
+    case ATMA_LAYER_PRIORITY_LUS: /* L > U > S */
+        sprites_draw();
+        if (tilemap_enabled) tilemap_draw();
+        layer2_draw();
+        break;
+    case ATMA_LAYER_PRIORITY_USL: /* U > S > L */
+        layer2_draw();
+        sprites_draw();
+        if (tilemap_enabled) tilemap_draw();
+        break;
+    case ATMA_LAYER_PRIORITY_ULS: /* U > L > S */
+        sprites_draw();
+        layer2_draw();
+        if (tilemap_enabled) tilemap_draw();
+        break;
+    case ATMA_LAYER_PRIORITY_SLU: /* S > L > U; default */
+    default:
+        if (tilemap_enabled) tilemap_draw();
+        layer2_draw();
+        sprites_draw();
+        break;
+    }
+}
+
+u8 atma_gfx_layer_order(u8 order)
+{
+    u8 old = layer_order;
+
+    switch (order) {
+    case ATMA_LAYER_PRIORITY_SLU:
+    case ATMA_LAYER_PRIORITY_LSU:
+    case ATMA_LAYER_PRIORITY_SUL:
+    case ATMA_LAYER_PRIORITY_LUS:
+    case ATMA_LAYER_PRIORITY_USL:
+    case ATMA_LAYER_PRIORITY_ULS:
+        layer_order = order;
+        break;
+    default:
+        SDL_Log("atma: unknown layer order %u", order);
+        break;
+    }
+
+    return layer_order != old ? layer_order : old;
+}
+
 u32 atma_gfx_caps(void)
 {
     /* Host blend ships as blend_resolve(): the zxn's exact 3-bit
@@ -470,7 +568,6 @@ u8 atma_gfx_begin_frame(void)
 
 void atma_gfx_end_frame(void)
 {
-    int i;
     if (!renderer || !screen) return;
 
     /* Palette edits take effect on the frame that draws with them, like
@@ -487,18 +584,7 @@ void atma_gfx_end_frame(void)
 
     /* ULA-equivalent content, if modeled. */
     if (layer_blend_mode == ATMA_BLEND_OFF) {
-        if (tilemap_enabled) {
-            tilemap_draw();
-        }
-
-        /* Layer 2 scanout: composite Layer 2 under the sprites. Layer 2
-         * persists in l2_vram across frames, so whatever the game
-         * painted last (whenever it painted it) is what shows here;
-         * sprites with byte 0 transparent let it through, the rest
-         * cover it. */
-        if (l2_dirty) l2_resolve();
-        SDL_SetTextureBlendMode(l2_tex, SDL_BLENDMODE_BLEND);
-        SDL_RenderTexture(renderer, l2_tex, NULL, NULL);
+        layers_draw_in_order();
     } else {
         /* Blend scanout: one CPU pass composites the tilemap under
          * Layer 2 with the zxn's 3-bit math (blend_resolve) and resolves
@@ -506,26 +592,11 @@ void atma_gfx_end_frame(void)
         if (tilemap_enabled) tilemap_resolve();
         blend_resolve();
         SDL_RenderTexture(renderer, l2_tex, NULL, NULL);
+        /* Blend uses the Next's special U+L blend priority; sprites remain
+         * above that result, independent of the normal layer-order setting. */
+        sprites_draw();
     }
 
-    for (i = 0; i < ATMA_MAX_SPRITES; ++i) {
-        const sprite_state *s = &sprites[i];
-        SDL_FRect dst;
-        SDL_FlipMode flip = SDL_FLIP_NONE;
-        double angle = 0.0;
-
-        if (!s->visible || !patterns[s->pattern]) continue;
-
-        dst.x = s->x;
-        dst.y = s->y;
-        dst.w = pattern_w[s->pattern];
-        dst.h = pattern_h[s->pattern];
-        if (s->flags & ATMA_SPR_ROTATE) angle = 90.0;
-        if (s->flags & ATMA_SPR_MIRROR_X) flip |= SDL_FLIP_HORIZONTAL;
-        if (s->flags & ATMA_SPR_MIRROR_Y) flip |= SDL_FLIP_VERTICAL;
-        SDL_RenderTextureRotated(renderer, patterns[s->pattern], NULL, &dst,
-                                 angle, NULL, flip);
-    }
     SDL_SetRenderTarget(renderer, NULL);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);

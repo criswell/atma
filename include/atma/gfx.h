@@ -129,8 +129,6 @@
 #define ATMA_LAYER_PRIORITY_ULS 5
 /** @) */
 
-#define ATMA_MAX_LAYER_PRIORITIES 6
-
 /**
  * \name Graphics capability bits
  * \brief Features atma_gfx_caps() can report.
