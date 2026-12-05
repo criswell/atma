@@ -117,7 +117,15 @@ static u8 priority_lookup = {
     RSLS_LAYER_PRIORITY_LUS,
     RSLS_LAYER_PRIORITY_USL,
     RSLS_LAYER_PRIORITY_ULS
-};
+}i;
+
+#define PRIORITY_LOOKUP_LEN (sizeof(priority_lookup) / sizeof((priority_lookup[0]))
+
+static u8 priority RSLS_LAYER_PRIORITY_SLU;
+/** blend_field is the whole bits-4-2 field: 0 = plain SLU priority,
+ *  RSLS_BLEND_* for the blend modes (6/7, cores 3.1.1+).
+ */
+static u8 blend_field = 0;
 
 /**
  * \brief Map absolute MMU page \p mmu_page into slot 1 (0x2000-0x3FFF),
@@ -223,16 +231,25 @@ u32 atma_gfx_caps(void)
  * \brief The one owner of NextReg 0x15: sprites enable + layer order +
  *        blend bits, written together so blend composes with sprites and
  *        never clobbers them.
- *
- * \param blend_field The whole bits-4-2 field: 0 = plain SLU priority,
- *        RSLS_BLEND_* for the blend modes (6/7, cores 3.1.1+).
  */
-static void sprite_layers_write(u8 blend_field)
+static void sprite_layers_write(void)
 {
-    /* Sprite layer on, sprites over Layer 2 over ULA, sprites over border. */
     ZXN_WRITE_REG(REG_SPRITE_LAYER_SYSTEM,
                   RSLS_SPRITES_VISIBLE | RSLS_SPRITES_OVER_BORDER |
-                  RSLS_LAYER_PRIORITY_SLU | blend_field);
+                  priority | blend_field);
+}
+
+u8 atma_gfx_layer_order(u8 layer_priority)
+{
+    u8 old_priority = priority;
+
+    if (layer_priority < PRIORITY_LOOKUP_LEN && layer_priority >= 0)
+        priority = priority_lookup[layer_priority];
+
+    if (old_priority != priority)
+        sprite_layers_write();
+
+    return priority;
 }
 
 void atma_gfx_layer_blend(u8 mode)
@@ -258,8 +275,9 @@ void atma_gfx_layer_blend(u8 mode)
         atma_log("zxn: core lacks that blend mode, ignoring");
         return;
     }
+    blend_field = field;
 
-    sprite_layers_write(field);
+    sprite_layers_write();
 
     if (field) {
         /* Blend source: the tilemap, always (0x68 bits 6-5 = 11; 00 ULA,
@@ -292,7 +310,7 @@ void atma_gfx_init(void)
 
     /* Sprite layer on, blend off (plain SLU priority): the one 0x15
      * owner, so a later layer_blend composes instead of clobbering. */
-    sprite_layers_write(0);
+    sprite_layers_write();
 
     /* Sprite transparency: boot value until the game's palette arrives. */
     ZXN_WRITE_REG(REG_SPRITE_TRANSPARENCY_INDEX, 0);
