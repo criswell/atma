@@ -102,6 +102,17 @@
 /** @} */
 
 /**
+ * \name
+ * \brief
+ *
+ * Repeaty define above
+ * @(
+ */
+#define ATMA_LAYER_PRIORITY_SLU 0
+#define ATMA_LAYER_PRIORITY_LSU 1
+/** @) */
+
+/**
  * \name Graphics capability bits
  * \brief Features atma_gfx_caps() can report.
  *
