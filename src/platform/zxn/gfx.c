@@ -110,18 +110,18 @@ static u32 cached_caps = 0;
 /* WARNING: the following order must match the definitions of
  * ATMA_LAYER_PRIORITY_xxx in gfx.h
  */
-static u8 priority_lookup = {
+static u8 priority_lookup[] = {
     RSLS_LAYER_PRIORITY_SLU,
     RSLS_LAYER_PRIORITY_LSU,
     RSLS_LAYER_PRIORITY_SUL,
     RSLS_LAYER_PRIORITY_LUS,
     RSLS_LAYER_PRIORITY_USL,
     RSLS_LAYER_PRIORITY_ULS
-}i;
+};
 
-#define PRIORITY_LOOKUP_LEN (sizeof(priority_lookup) / sizeof((priority_lookup[0]))
+#define PRIORITY_LOOKUP_LEN (sizeof(priority_lookup) / sizeof((priority_lookup[0])))
 
-static u8 priority RSLS_LAYER_PRIORITY_SLU;
+static u8 priority = RSLS_LAYER_PRIORITY_SLU;
 /** blend_field is the whole bits-4-2 field: 0 = plain SLU priority,
  *  RSLS_BLEND_* for the blend modes (6/7, cores 3.1.1+).
  */
