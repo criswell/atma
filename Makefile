@@ -67,19 +67,24 @@ endif
 # Host-side unit tests (the test gate): pure logic modules compiled and
 # run natively, no SDL, no zxn. Rendering/behavior stays under the demo
 # gate; this catches logic regressions in CI. `make test` locally too.
+# Each test file is its own program (a main() per file, per the harness
+# header), linked with the core modules it exercises. engine.c is
+# excluded everywhere: it owns the run loop and drags in the platform
+# seam, which no unit test under test/ needs.
 TEST_BIN := build/test/run_tests
-# engine.c is excluded: it owns the run loop and drags in the platform
-# seam, which no unit test under test/ needs. Its logic is tested via
-# the modules it calls.
-TEST_SRCS := tests/test_strfmt.c src/core/strfmt.c
+TEST_CFLAGS := -std=c99 -Wall -Wextra -Iinclude -Itests
 # The test gate is host-native by definition: always gcc, never the
 # PLATFORM-selected $(CC) (zcc would fail on a plain -o link).
 TEST_CC := gcc
 .PHONY: test
 test:
 	@mkdir -p build/test
-	$(TEST_CC) -std=c99 -Wall -Wextra -Iinclude -Itests $(TEST_SRCS) -o $(TEST_BIN)
-	$(TEST_BIN)
+	$(TEST_CC) $(TEST_CFLAGS) tests/test_strfmt.c src/core/strfmt.c \
+	  -o $(TEST_BIN)_strfmt
+	$(TEST_BIN)_strfmt
+	$(TEST_CC) $(TEST_CFLAGS) tests/test_tilemap.c src/core/tilemap.c \
+	  -o $(TEST_BIN)_tilemap
+	$(TEST_BIN)_tilemap
 
 # Emulator used by `make PLATFORM=zxn run`: EMU=mame (default; the wiki's
 # recommendation and the one whose layer rendering matches the hardware) or

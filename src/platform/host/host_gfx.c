@@ -14,6 +14,7 @@
 #include "atma/host.h"
 #include "atma/platform.h"
 #include "host_internal.h"
+#include "../../core/tilemap_backend.h"
 
 /**
  * \brief Host graphics on the SDL3 renderer.
@@ -863,6 +864,45 @@ void atma_gfx_tilemap_cells(i16 col, i16 row, u8 w, u8 h, const u16 *entries)
     }
 }
 
+/**
+ * \brief Paint the 40x32 window from the world at camera (\p cam_col,
+ *        \p cam_row) — the host's whole streaming mechanism.
+ *
+ * There is nothing to stream: the renderer walks the world directly
+ * (tilemap_resolve), so the cache here is the one the classic API
+ * reads and writes. A repaint is a straight copy of the window's
+ * patch, in map-local coordinates (ring offsets applied, per the
+ * classic API's convention), clamped to the world's edges by the
+ * world_at filler.
+ */
+void atma_tilemap_backend_repaint(u8 cam_col, u8 cam_row)
+{
+    u16 world_w = atma_tilemap_world_width();
+    u16 world_h = atma_tilemap_world_height();
+    i32 base_col = (i32)cam_col - ATMA_TILEMAP_RING;
+    i32 base_row = (i32)cam_row - ATMA_TILEMAP_RING;
+    i32 map_x;
+    i32 map_y;
+
+    if (!atma_tilemap_world_cells()) return;
+
+    for (map_y = 0; map_y < ATMA_TILEMAP_H; ++map_y) {
+        for (map_x = 0; map_x < ATMA_TILEMAP_W; ++map_x) {
+            i32 wx = base_col + map_x;
+            i32 wy = base_row + map_y;
+            u16 entry = 0;
+
+            if (wx >= 0 && wx < (i32)world_w &&
+                wy >= 0 && wy < (i32)world_h) {
+                entry = atma_tilemap_world_cells()
+                            [(u32)wy * world_w + (u32)wx];
+            }
+
+            tilemap_entries[(u16)map_y * ATMA_TILEMAP_W + (u16)map_x] = entry;
+        }
+    }
+}
+
 static u16 tilemap_wrap_scroll(i16 value, u16 extent)
 {
     i32 wrapped = (i32)value % extent;
@@ -872,6 +912,20 @@ static u16 tilemap_wrap_scroll(i16 value, u16 extent)
 
 void atma_gfx_tilemap_scroll(i16 x, i16 y)
 {
+    /* With a world attached, the scroll offset belongs to the camera:
+     * apply the request to it (centered, clamped at the map edge by
+     * world_scroll), matching the zxn backend, and leave the window's
+     * hardware offset alone. */
+    if (atma_tilemap_world_cells()) {
+        i32 cx = (i32)atma_tilemap_world_cam_col();
+        i32 cy = (i32)atma_tilemap_world_cam_row();
+
+        atma_gfx_tilemap_world_scroll(
+            (u8)(cx + tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8)),
+            (u8)(cy + tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8)));
+        return;
+    }
+
     tilemap_scroll_x = tilemap_wrap_scroll(
         x, ATMA_TILEMAP_W * 8);
     tilemap_scroll_y = tilemap_wrap_scroll(

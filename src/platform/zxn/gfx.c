@@ -13,6 +13,7 @@
 #include "atma/engine.h"
 #include "atma/gfx.h"
 #include "atma/platform.h"
+#include "../../core/tilemap_backend.h"
 
 /**
  * \brief ZX Next graphics backend.
@@ -730,6 +731,63 @@ void atma_gfx_tilemap_enable(u8 on)
     ZXN_WRITE_REG(ZXN_REG_TILEMAP_CONTROL, control);
 }
 
+/**
+ * \brief Copy \p count u16 entries to consecutive map cells.
+ *
+ * The map's cells are two bytes, low byte first; the game's entries are
+ * u16 in RAM, so this is the expansion point a DMA-based repaint would
+ * replace wholesale. \p map_off is row-aligned by the caller and a full
+ * row is 80 bytes, so the write never crosses the 8K map page.
+ */
+static void map_put_entries(u16 map_off, const u16 *src, u8 count)
+{
+    slot1_map(TILEMAP_MAP_PAGE);
+    while (count--) {
+        u16 entry = *src++;
+        L2_WINDOW[map_off++] = (u8)(entry & 0xFF);
+        L2_WINDOW[map_off++] = (u8)(entry >> 8);
+    }
+}
+
+/**
+ * \brief Paint the 40x32 window from the world at camera (\p cam_col,
+ *        \p cam_row).
+ *
+ * Policy C, the full repaint: 2560 bytes per call, the window a pure
+ * function of the camera, no incremental bookkeeping to get wrong.
+ * Rows outside the world (and columns too, via world_at) read tile 0,
+ * transparent, so a map edge shows the backdrop.
+ *
+ * Cost discipline: one camera cell is one whole repaint here, so the
+ * caller scrolls in cell steps and the per-frame tax stays bounded
+ * (~8% of a 3.5MHz frame at 50Hz with the per-row staging loop; the
+ * host repaints through the same API at native speed). An incremental
+ * edge streamer (policy A) would cut the per-scroll cost ~30x at the
+ * price of rebase bookkeeping; this is the correct, always-right
+ * baseline the fast path can be checked against.
+ */
+void atma_tilemap_backend_repaint(u8 cam_col, u8 cam_row)
+{
+    u8 row;
+    u8 col;
+    u16 entries[ATMA_TILEMAP_W];
+    const u16 *cells = atma_tilemap_world_cells();
+
+    if (!cells) return;
+
+    for (row = 0; row < ATMA_TILEMAP_H; ++row) {
+        i32 wy = (i32)cam_row + (i32)row - ATMA_TILEMAP_RING;
+
+        for (col = 0; col < ATMA_TILEMAP_W; ++col) {
+            entries[col] = atma_tilemap_world_at(
+                (i32)cam_col + (i32)col - ATMA_TILEMAP_RING, wy);
+        }
+
+        map_put_entries((u16)((u16)row * ATMA_TILEMAP_W * 2),
+                        entries, ATMA_TILEMAP_W);
+    }
+}
+
 static u16 tilemap_wrap_scroll(i16 value, u16 extent)
 {
     i32 wrapped = (i32)value % extent;
@@ -739,14 +797,28 @@ static u16 tilemap_wrap_scroll(i16 value, u16 extent)
 
 void atma_gfx_tilemap_scroll(i16 x, i16 y)
 {
+    /* With a world attached, the scroll offset belongs to the camera:
+     * apply the request to it, matching the host backend. The wrap
+     * makes free scrolling around the attach point compose the same on
+     * both backends; repaint clamps at the map edge. */
+    if (atma_tilemap_world_cells()) {
+        i32 cx = (i32)atma_tilemap_world_cam_col();
+        i32 cy = (i32)atma_tilemap_world_cam_row();
+
+        atma_gfx_tilemap_world_scroll(
+            (u8)(cx + tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8)),
+            (u8)(cy + tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8)));
+        return;
+    }
+
+    /* No world: the classic 40x32 surface. atma scroll 0 = the classic
+     * framing, so the window starts RING*8 pixels into the map. Sign
+     * convention: +x pans the window rightward through the map. If the
+     * ruler demo shows the world moving the wrong way, negate map_x /
+     * map_y here and nowhere else. */
     u16 map_x = tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8);
     u16 map_y = tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8);
 
-    /* atma scroll 0 = the classic framing, so the window starts
-     * RING*8 pixels into the map. Sign convention: +x pans the
-     * window rightward through the map. If the ruler demo shows the
-     * world moving the wrong way, negate map_x / map_y here and
-     * nowhere else. */
     u16 hw_x = (ATMA_TILEMAP_RING * 8 + map_x) % (ATMA_TILEMAP_W * 8);
     u16 hw_y = (ATMA_TILEMAP_RING * 8 + map_y) % (ATMA_TILEMAP_H * 8);
 

@@ -452,6 +452,11 @@ int atma_gfx_tile_set(u8 tile, const u8 *pixels);
  * The write is clipped silently to the 40x32 backing map; a wholly
  * out-of-map cell does nothing.
  *
+ * With a world attached (atma_gfx_tilemap_world_set) this writes the
+ * cached window directly: an overlay on top of the streamed world, and
+ * the next camera repaint overwrites it. Useful for tile-HUDs and
+ * transient marks that live in screen space.
+ *
  * \param col Destination map column, map-cell coordinates.
  * \param row Destination map row, map-cell coordinates.
  * \param entry Tilemap entry: tile number with ATMA_TILE_* attributes.
@@ -472,6 +477,9 @@ void atma_gfx_tilemap_cell(i16 col, i16 row, u16 entry);
  *
  * Entry 0 is a real cell containing tile 0 and attribute 0; it always
  * overwrites. A wholly out-of-map rectangle does nothing.
+ *
+ * With a world attached (atma_gfx_tilemap_world_set) this writes the
+ * cached window directly, exactly like atma_gfx_tilemap_cell.
  *
  * \param col Destination left edge, in map-cell coordinates.
  * \param row Destination top edge, in map-cell coordinates.
@@ -511,8 +519,76 @@ void atma_gfx_tilemap_enable(u8 on);
  *         + y). The call is stateless from the game's perspective: set
  *         it any time; there is no batching, no flush, no per-frame
  *         obligation.
+ *
+ * \remark A world attached through atma_gfx_tilemap_world_set() owns
+ *         the scroll offset: scroll requests in camera space are
+ *         applied to the camera, not the window's hardware offset (see
+ *         atma_gfx_tilemap_world_scroll).
  */
 void atma_gfx_tilemap_scroll(i16 x, i16 y);
+
+/**
+ * \name Big tilemap world
+ * \brief A map far larger than the 40x32 hardware window, streamed in.
+ *
+ * The world is plain game data: a row-major array of u16 entries in the
+ * ATMA_TILE_* encoding, of whatever dimensions the game chooses (the
+ * stride is passed at attach). The engine never copies it and never
+ * frees it; a static array is the expected home.
+ *
+ * The hardware window becomes a cache of the 40x32 cell patch under the
+ * camera. The camera moves in map-cell coordinates via
+ * atma_gfx_tilemap_world_scroll(); atma's streaming keeps the patch the
+ * hardware shows current, using its 4-cell ring as write headroom so
+ * scroll stays smooth where the classic 40x32 map had to stop.
+ *
+ * Size limits are the game's to choose; the engine imposes none. Two
+ * practical notes: the map does not wrap — reading past any edge yields
+ * tile 0 (transparent), so maps smaller than the screen compose cleanly
+ * and the edges of the world show the backdrop. And on the Next the
+ * array must live in flat CPU RAM (the engine reads it through a
+ * pointer); a 64x64 world costs 8K, 128x128 costs 32K, anything larger
+ * wants banked storage, which a later world extension will address.
+ * @{
+ */
+/**
+ * \brief Attach the big map and focus the camera.
+ *
+ * Repaints the whole hardware window from \p cells (policy C, the full
+ * repaint), starting the visible core at world cell (\p cam_col,
+ * \p cam_row). Safe outside a vsync window: the ring writes land in
+ * clipped-off cells first, the visible-area writes do not.
+ *
+ * NULL detaches: scroll calls become no-ops and the window keeps
+ * showing whatever was last streamed.
+ *
+ * \param cells Row-major world entries, w*h values, never NULL unless
+ *        detaching.
+ * \param w World width in cells (the array's row stride). The camera
+ *        clamps to w - ATMA_TILEMAP_VISIBLE_W.
+ * \param h World height in cells; the camera clamps to
+ *        h - ATMA_TILEMAP_VISIBLE_H the same way.
+ * \param cam_col Camera column in world cells; clamped to the map.
+ * \param cam_row Camera row in world cells; clamped to the map.
+ */
+void atma_gfx_tilemap_world_set(const u16 *cells, u16 w, u16 h,
+                                u8 cam_col, u8 cam_row);
+
+/**
+ * \brief Move the camera to a new world cell.
+ *
+ * Both backends move the view immediately: the streamed edge lands in
+ * the ring before the visible core crosses it, so the hardware scroll
+ * shows the new position this frame, mid-display without tearing.
+ * The scroll offset of the classic API (atma_gfx_tilemap_scroll) moves
+ * with the camera; read it back there.
+ *
+ * \param cam_col Camera column in world cells; clamped to the map.
+ * \param cam_row Camera row in world cells; clamped to the map.
+ */
+void atma_gfx_tilemap_world_scroll(u8 cam_col, u8 cam_row);
+
+/** @} */
 
 /**
  * \brief Survey this machine's display features, once.
