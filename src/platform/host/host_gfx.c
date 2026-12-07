@@ -903,7 +903,29 @@ void atma_tilemap_backend_repaint(u8 cam_col, u8 cam_row)
     }
 }
 
-static u16 tilemap_wrap_scroll(i16 value, u16 extent)
+/**
+ * \brief Write one entry into the cached window — the streaming write.
+ *
+ * The cache is the only map state the host keeps (the renderer walks
+ * it per frame), so a stream write is a plain store in map-local
+ * coordinates.
+ */
+void atma_tilemap_backend_stream_cell(u8 map_col, u8 map_row, u16 entry)
+{
+    tilemap_entries[(u16)map_row * ATMA_TILEMAP_W + (u16)map_col] = entry;
+}
+
+/**
+ * \brief Set the window's pixel scroll offset within the map surface.
+ *
+ * Same math as the classic no-world path, without the i16 input wrap:
+ * core hands a 0..319 / 0..255 surface offset directly.
+ */
+void atma_tilemap_backend_scroll_hw(u16 px_x, u16 px_y)
+{
+    tilemap_scroll_x = px_x % (ATMA_TILEMAP_W * 8);
+    tilemap_scroll_y = px_y % (ATMA_TILEMAP_H * 8);
+}static u16 tilemap_wrap_scroll(i16 value, u16 extent)
 {
     i32 wrapped = (i32)value % extent;
     if (wrapped < 0) wrapped += extent;

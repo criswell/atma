@@ -758,13 +758,10 @@ static void map_put_entries(u16 map_off, const u16 *src, u8 count)
  * Rows outside the world (and columns too, via world_at) read tile 0,
  * transparent, so a map edge shows the backdrop.
  *
- * Cost discipline: one camera cell is one whole repaint here, so the
- * caller scrolls in cell steps and the per-frame tax stays bounded
- * (~8% of a 3.5MHz frame at 50Hz with the per-row staging loop; the
- * host repaints through the same API at native speed). An incremental
- * edge streamer (policy A) would cut the per-scroll cost ~30x at the
- * price of rebase bookkeeping; this is the correct, always-right
- * baseline the fast path can be checked against.
+ * Cost discipline: attach, jumps and diagonals pay this; the steady
+ * scroll state pays the edge stream (stream_cell) instead, 64 or 80
+ * bytes per cell step. This repaint is also the reference the stream
+ * path is checked against in tests.
  */
 void atma_tilemap_backend_repaint(u8 cam_col, u8 cam_row)
 {
@@ -786,6 +783,45 @@ void atma_tilemap_backend_repaint(u8 cam_col, u8 cam_row)
         map_put_entries((u16)((u16)row * ATMA_TILEMAP_W * 2),
                         entries, ATMA_TILEMAP_W);
     }
+}
+
+/**
+ * \brief Write one entry into the hardware window map.
+ *
+ * The streaming write: one cell, in map coordinates, straight through
+ * the slot-1 window. The page stays mapped after the first cell (the
+ * slot cache absorbs the repeat), so a 32-cell column costs one
+ * map-page switch and 64 byte writes.
+ */
+void atma_tilemap_backend_stream_cell(u8 map_col, u8 map_row, u16 entry)
+{
+    u16 offset = (u16)(((u16)map_row * ATMA_TILEMAP_W + (u16)map_col) * 2);
+
+    slot1_map(TILEMAP_MAP_PAGE);
+    L2_WINDOW[offset]     = (u8)(entry & 0xFF);
+    L2_WINDOW[offset + 1] = (u8)(entry >> 8);
+}
+
+/**
+ * \brief Set the window's pixel scroll offset within the map surface.
+ *
+ * Same register split as the classic path; core hands a clean surface
+ * offset (0..319 X / 0..255 Y) and the 10-bit X split eats the one
+ * bit that matters in 40-col mode.
+ */
+void atma_tilemap_backend_scroll_hw(u16 px_x, u16 px_y)
+{
+    u16 hw_x = px_x % (ATMA_TILEMAP_W * 8);
+    u16 hw_y = px_y % (ATMA_TILEMAP_H * 8);
+
+    /* Core pre-wraps into the surface domain; this mod is idempotent
+     * and keeps the invariant local to the register writer. */
+    hw_x %= (ATMA_TILEMAP_W * 8);
+    hw_y %= (ATMA_TILEMAP_H * 8);
+
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_X_MSB, (u8)((hw_x >> 8) & 0x01));
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_X_LSB, (u8)(hw_x & 0xFF));
+    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_Y,     (u8)(hw_y & 0xFF));
 }
 
 static u16 tilemap_wrap_scroll(i16 value, u16 extent)
@@ -816,17 +852,12 @@ void atma_gfx_tilemap_scroll(i16 x, i16 y)
      * convention: +x pans the window rightward through the map. If the
      * ruler demo shows the world moving the wrong way, negate map_x /
      * map_y here and nowhere else. */
-    u16 map_x = tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8);
-    u16 map_y = tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8);
+    {
+        u16 map_x = tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8);
+        u16 map_y = tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8);
 
-    u16 hw_x = (ATMA_TILEMAP_RING * 8 + map_x) % (ATMA_TILEMAP_W * 8);
-    u16 hw_y = (ATMA_TILEMAP_RING * 8 + map_y) % (ATMA_TILEMAP_H * 8);
-
-    /* X is a 10-bit value split across two registers: MSB (bits 1-0,
-     * only bit 0 meaningful in 40-col mode) and LSB (bits 7-0). Y is
-     * 0-255 in one register. The u8 casts lose nothing; the value
-     * spans the pair. */
-    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_X_MSB, (u8)((hw_x >> 8) & 0x01));
-    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_X_LSB, (u8)(hw_x & 0xFF));
-    ZXN_WRITE_REG(ZXN_REG_TILEMAP_OFFSET_Y,     (u8)(hw_y & 0xFF));
+        atma_tilemap_backend_scroll_hw(
+            (u16)((ATMA_TILEMAP_RING * 8 + map_x) % (ATMA_TILEMAP_W * 8)),
+            (u16)((ATMA_TILEMAP_RING * 8 + map_y) % (ATMA_TILEMAP_H * 8)));
+    }
 }
