@@ -137,14 +137,33 @@ arrangement at init. It is the only arrangement the API exposes.
 > NOTE: Palette entry 0 is engine-owned. It is the transparency entry, and is
 > common in every palette, keeping the transparency in your table stable.
 
-# Re-ordering the layers (TODO)
+# Re-ordering the layers
 
-The hardware supports six layer orderings (NextReg 0x15 bits 4-2). atma does
-not expose them yet. See the stack section above for the default.
+While there are technically five layers (as detailed above), only three of them
+can be configured with different priority:
 
-Planned: atma_gfx_layer_order() will select between a small set of orderings.
-This section will document them, with the traps that each ordering carries for
-text, sprites and blending.
+* (S) The sprite layer
+* (U) The unified tilemap and ULA layer
+* (L) Layer 2
+
+`atma` supports all combinations of layer priority
+
+* `ATMA_LAYER_PRIORITY_SLU` - Sprite → Layer 2 → Tilemap
+* `ATMA_LAYER_PRIORITY_LSU` - Layer 2 → Sprite → Tilemap
+* `ATMA_LAYER_PRIORITY_SUL` - Sprite → Tilemap → Layer 2
+* `ATMA_LAYER_PRIORITY_LUS` - Layer 2 → Tilemap → Sprite
+* `ATMA_LAYER_PRIORITY_USL` - Tilemap → Sprite → Layer 2
+* `ATMA_LAYER_PRIORITY_ULS` - Tilemap → Layer 2 → Sprite
+
+The default ordering is `ATMA_LAYER_PRIORITY_SLU`.
+
+You can set the layer priority by calling `atma_gfx_layer_order()` with one
+of the above priorities. It will return with the priority set.
+
+> NOTE: Not all backends support layer priority. If the returned priority from
+> `atma_gfx_layer_order()` is different than the one requested, it means that
+> backend does not support that priority.
+
 
 # Debugging
 
