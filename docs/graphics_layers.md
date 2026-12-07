@@ -61,16 +61,16 @@ index numbers. The display builds the screen from them.
         surface. The 4-cell ring (`ATMA_TILEMAP_RING`) is blank headroom
         that keeps the visible core away from the map edges, so a scroll
         never shows one.
-    - *Big world* (`atma_gfx_tilemap_world_set` / `atma_gfx_tilemap_world_scroll`):
-        the game's own array, any dimensions, becomes the map; the 40x32
-        hardware window turns into a cache of the patch under the camera.
-        The camera moves in whole cells and clamps at the world edge; reads
-        past the edge yield tile 0 (transparent), so map edges show the
-        backdrop. A single-cell step on one axis streams one column or row
-        (64 or 80 bytes) into the ring headroom, mid-frame and tear-free;
-        attach, jumps and diagonals pay a full 2560-byte repaint. With a
-        world attached, `atma_gfx_tilemap_scroll` applies to the camera
-        instead of the hardware offset.
+        - *Big world* (`atma_gfx_tilemap_world_set` / `atma_gfx_tilemap_world_scroll`):
+            the game's own array, any dimensions, becomes the map; the 40x32
+            hardware window turns into a cache of the patch under the camera.
+            The camera moves in whole cells and clamps at the world edge; reads
+            past the edge yield tile 0 (transparent), so map edges show the
+            backdrop. A single-cell step on one axis streams one column or row
+            (64 or 80 bytes) into the ring headroom, mid-frame and tear-free;
+            attach, jumps and diagonals pay a full 2560-byte repaint. With a
+            world attached, `atma_gfx_tilemap_scroll` applies to the camera
+            instead of the hardware offset.
 
 ## Fallback
 
