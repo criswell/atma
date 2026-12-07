@@ -107,8 +107,8 @@
  *
  * `atma` provides three graphical layers that are developer exposed,
  * - (S) Sprite Layer, where the sprites live
- * - (U) Tilemap Layer, where the tilemap lives, shares the ULA display pipleine
- * - (L) Layer 2, for blitting with primatives, static objects, or loaded images
+ * - (U) Tilemap Layer, where the tilemap lives, shares the ULA display pipeline
+ * - (L) Layer 2, for blitting with primitives, static objects, or loaded images
  *
  * The layer priority determines which layer sits at the top, middle, and
  * bottom of the render chain. These flags are passed to `atma_gfx_layer_order()`
@@ -119,7 +119,7 @@
  *
  * Full explanations of these layers (and others in the `atma` graphical
  * pipeline) can be found in [Graphical Layers Explained](../graphics_layers.md).
- * @(
+ * @{
  */
 #define ATMA_LAYER_PRIORITY_SLU 0
 #define ATMA_LAYER_PRIORITY_LSU 1
@@ -127,7 +127,7 @@
 #define ATMA_LAYER_PRIORITY_LUS 3
 #define ATMA_LAYER_PRIORITY_USL 4
 #define ATMA_LAYER_PRIORITY_ULS 5
-/** @) */
+/** @} */
 
 /**
  * \name Graphics capability bits
@@ -180,12 +180,17 @@ void atma_gfx_init(void);
 void atma_gfx_shutdown(void);
 
 /**
- * \brief Set the graphics layer prioriity.
+ * \brief Set the graphics layer priority.
  *
  * Provided the backend supports it, this sets the graphical layer priority.
  * Returns the actual priority set. If the return value is different from the
  * requested value, that means that the backend does not support priority
  * reassignment.
+ *
+ * While a blend mode is active (atma_gfx_layer_blend), the layer order is
+ * inert on every backend: the hardware's blend mode fixes the U+L priority,
+ * with sprites above. The setting is retained and applies again once the
+ * blend mode is off.
  *
  * \param priority The numerical value indicating the ordering of the layers.
  *

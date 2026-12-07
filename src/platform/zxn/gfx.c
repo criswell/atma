@@ -121,7 +121,10 @@ static u8 priority_lookup[] = {
 
 #define PRIORITY_LOOKUP_LEN (sizeof(priority_lookup) / sizeof((priority_lookup[0])))
 
-static u8 priority = RSLS_LAYER_PRIORITY_SLU;
+/* The engine's ATMA_LAYER_PRIORITY_* index; sprite_layers_write()
+ * translates it into the RSLS register field through the lookup, so
+ * atma_gfx_layer_order can return the same domain it is passed. */
+static u8 priority = ATMA_LAYER_PRIORITY_SLU;
 /** blend_field is the whole bits-4-2 field: 0 = plain SLU priority,
  *  RSLS_BLEND_* for the blend modes (6/7, cores 3.1.1+).
  */
@@ -236,15 +239,15 @@ static void sprite_layers_write(void)
 {
     ZXN_WRITE_REG(REG_SPRITE_LAYER_SYSTEM,
                   RSLS_SPRITES_VISIBLE | RSLS_SPRITES_OVER_BORDER |
-                  priority | blend_field);
+                  priority_lookup[priority] | blend_field);
 }
 
 u8 atma_gfx_layer_order(u8 layer_priority)
 {
     u8 old_priority = priority;
 
-    if (layer_priority < PRIORITY_LOOKUP_LEN && layer_priority >= 0)
-        priority = priority_lookup[layer_priority];
+    if (layer_priority < PRIORITY_LOOKUP_LEN)
+        priority = layer_priority;
 
     if (old_priority != priority)
         sprite_layers_write();
