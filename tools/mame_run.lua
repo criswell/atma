@@ -17,16 +17,33 @@
 --   ATMA_NEX=build/zxn/tilemap/tilemap.nex mame tbblue -window -sound none \
 --     -autoboot_script tools/mame_run.lua
 --
--- Banks 4 and 5 (8K pages 4, 5) are skipped by the wipe: the z88dk .nex ships exactly one
--- 16K bank loaded there, and that is the running program.
--- TODO: the .nex header carries a bitmap of which 16K banks it includes;
--- skip exactly those instead of assuming banks 4/5, or a game that ships
--- a data bank gets its data zeroed after load.
+-- The wipe skips exactly the 8K pages the .nex file fills. The header (as
+-- written by z88dk appmake, struct nex_hdr in src/appmake/zx-util.c) keeps
+-- one presence byte per 16K bank in Banks[112] at offset 0x12, and 16K bank
+-- N occupies 8K pages 2N and 2N+1. A single-bank program (Banks[2] set)
+-- skips pages 4/5, which is what earlier versions of this script hardcoded.
+-- A larger program spans more banks: demo/world ships banks 0 and 2 (pages
+-- 0/1 hold its 0xC000+ content), and wiping those zeroed real code.
 
 local nex = os.getenv("ATMA_NEX")
 if not nex then
     print("mame_run: ATMA_NEX not set (path to a .nex file)")
     return
+end
+
+-- skip[p] is true when 8K page p holds file-backed data from the .nex.
+local skip = {}
+do
+    local f = assert(io.open(nex, "rb"))
+    local hdr = f:read(512)
+    f:close()
+    assert(hdr and #hdr == 512, "mame_run: cannot read a 512 byte .nex header")
+    for i = 0, 111 do
+        if string.byte(hdr, 0x13 + i) ~= 0 then  -- Banks[i], header offset 0x12
+            skip[i * 2] = true
+            skip[i * 2 + 1] = true
+        end
+    end
 end
 
 local frames = 0
@@ -51,7 +68,7 @@ emu.register_frame_done(function()
         end
 
         for p = 0, 223 do
-            if p ~= 4 and p ~= 5 then
+            if not skip[p] then
                 iow:write_u8(0x243B, 0x56)  -- MMU slot 6, 0xC000-0xDFFF
                 iow:write_u8(0x253B, p)
                 for i = 0, 8191 do mem:write_u8(0xC000 + i, 0) end

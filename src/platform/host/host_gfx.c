@@ -934,17 +934,11 @@ void atma_tilemap_backend_scroll_hw(u16 px_x, u16 px_y)
 
 void atma_gfx_tilemap_scroll(i16 x, i16 y)
 {
-    /* With a world attached, the scroll offset belongs to the camera:
-     * apply the request to it (centered, clamped at the map edge by
-     * world_scroll), matching the zxn backend, and leave the window's
-     * hardware offset alone. */
+    /* With a world attached, the request addresses the camera; core
+     * owns that policy (atma_tilemap_scroll_world) so this backend
+     * and the zxn route it identically. */
     if (atma_tilemap_world_cells()) {
-        i32 cx = (i32)atma_tilemap_world_cam_col();
-        i32 cy = (i32)atma_tilemap_world_cam_row();
-
-        atma_gfx_tilemap_world_scroll(
-            (u8)(cx + tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8)),
-            (u8)(cy + tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8)));
+        atma_tilemap_scroll_world(x, y);
         return;
     }
 

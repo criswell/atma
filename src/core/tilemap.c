@@ -10,12 +10,14 @@
  *
  * Policy shape (C + A):
  *
- * - C, the full repaint, is the always-correct path: attach, jumps and
- *   any scroll too big for the ring slack repaint the whole window.
+ * - C, the full repaint, is the always-correct path: attach and any
+ *   scroll step too big for the ring slack (more than one cell on an
+ *   axis) repaint the whole window.
  * - A, the incremental edge stream, is the steady-state path: while
- *   the camera steps one cell at a time, the hardware map rotates
- *   circularly and only the trailing column/row is rewritten, 64 or
- *   80 bytes instead of 2560.
+ *   the camera moves one cell at a time (either axis, diagonals
+ *   included), the hardware map rotates circularly and only the
+ *   trailing column/row is rewritten: 64 or 80 bytes per single-axis
+ *   step, 144 for a diagonal, instead of 2560.
  *
  * The circular window: head_x/base_x (and the Y pair) say which world
  * column/row the hardware map's column/row `head` holds. Everything
@@ -251,18 +253,23 @@ void atma_gfx_tilemap_world_scroll(u8 col, u8 row)
     cam_col = col;
     cam_row = row;
 
-    /* Route by size: a single-cell step on one axis streams; anything
-     * bigger (a jump, a diagonal, a warp) repaints. The ring slack
-     * (RING cells per side) is what makes the single-step safe: the
-     * freed column is RING cells off-screen before and after. */
+    /* Route by size: a step of one cell or less on each axis streams
+     * (a diagonal is two rotations, X then Y); anything bigger (a
+     * jump, a warp) repaints. The ring slack (RING cells per side) is
+     * what makes the one-cell steps safe: each freed column/row is
+     * RING cells off-screen before and after. */
     if (dx == 0 && dy == 0) {
         return;
-    } else if (dy == 0 && (dx == 1 || dx == -1)) {
-        circle_step(0, (i8)dx);
-    } else if (dx == 0 && (dy == 1 || dy == -1)) {
-        circle_step(1, (i8)dy);
+    } else if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) {
+        /* Diagonal included. Each circle_step restores the window
+         * invariant on its own axis; the corner cell where the freed
+         * column meets the freed row is rewritten by the second
+         * stream with final coordinates, so the pair needs no
+         * repaint. */
+        if (dx != 0) circle_step(0, (i8)dx);
+        if (dy != 0) circle_step(1, (i8)dy);
     } else {
-        /* Diagonal or multi-cell: repaint (policy C) and re-anchor
+        /* Jump or multi-cell step: repaint (policy C) and re-anchor
          * the circle: reset the head/base to the fresh-patch state
          * the backend just painted, so the next stream step builds
          * on the repaint's cells, not the pre-jump circle. The pixel
@@ -271,6 +278,37 @@ void atma_gfx_tilemap_world_scroll(u8 col, u8 row)
         atma_tilemap_backend_repaint(cam_col, cam_row);
         circle_apply_scroll();
     }
+}
+
+void atma_tilemap_scroll_world(i16 x, i16 y)
+{
+    i32 col;
+    i32 row;
+    i32 max_col;
+    i32 max_row;
+
+    if (!world) return;
+
+    /* The classic scroll request, world mode: an absolute camera
+     * position in world pixels. The camera lands on the cell
+     * containing world pixel (x, y); sub-cell remainders are
+     * discarded (the camera moves in whole cells, and C99 division
+     * truncates toward zero, so -7 px is still cell 0). */
+    col = (i32)x / 8;
+    row = (i32)y / 8;
+
+    /* Clamp in the wide domain BEFORE the u8 cast: a cast of an
+     * out-of-range value wraps mod 256 and lands mid-map, while the
+     * clamp keeps the edge-riding behavior of world_scroll. cam_max
+     * saturates at 255, the camera's byte reach. */
+    max_col = cam_max(world_w, ATMA_TILEMAP_VISIBLE_W);
+    max_row = cam_max(world_h, ATMA_TILEMAP_VISIBLE_H);
+    if (col < 0) col = 0;
+    if (col > max_col) col = max_col;
+    if (row < 0) row = 0;
+    if (row > max_row) row = max_row;
+
+    atma_gfx_tilemap_world_scroll((u8)col, (u8)row);
 }
 
 const u16 *atma_tilemap_world_cells(void)

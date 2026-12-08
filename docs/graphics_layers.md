@@ -66,11 +66,14 @@ index numbers. The display builds the screen from them.
             hardware window turns into a cache of the patch under the camera.
             The camera moves in whole cells and clamps at the world edge; reads
             past the edge yield tile 0 (transparent), so map edges show the
-            backdrop. A single-cell step on one axis streams one column or row
+            backdrop. A single-cell step streams the trailing column or row
             (64 or 80 bytes) into the ring headroom, mid-frame and tear-free;
-            attach, jumps and diagonals pay a full 2560-byte repaint. With a
-            world attached, `atma_gfx_tilemap_scroll` applies to the camera
-            instead of the hardware offset.
+            a diagonal step streams both, 144 bytes; attach and jumps (more
+            than one cell on an axis) pay a full 2560-byte repaint. The camera
+            is a byte: worlds past 291x283 cells have far-edge strips it can
+            never reach. With a world attached, `atma_gfx_tilemap_scroll`
+            names an absolute camera position in world pixels (the camera
+            lands on the containing cell) instead of the hardware offset.
 
 ## Fallback
 

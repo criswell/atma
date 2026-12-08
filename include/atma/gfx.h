@@ -521,9 +521,12 @@ void atma_gfx_tilemap_enable(u8 on);
  *         obligation.
  *
  * \remark A world attached through atma_gfx_tilemap_world_set() owns
- *         the scroll offset: scroll requests in camera space are
- *         applied to the camera, not the window's hardware offset (see
- *         atma_gfx_tilemap_world_scroll).
+ *         the view: the request names an absolute camera position in
+ *         world pixels and the camera lands on the containing cell
+ *         (x/8, y/8). Sub-cell remainders are discarded (there is no
+ *         sub-cell scroll in world mode) and positions off the map
+ *         clamp at the world edge (the classic wrap does not apply),
+ *         exactly like atma_gfx_tilemap_world_scroll.
  */
 void atma_gfx_tilemap_scroll(i16 x, i16 y);
 
@@ -542,13 +545,17 @@ void atma_gfx_tilemap_scroll(i16 x, i16 y);
  * hardware shows current, using its 4-cell ring as write headroom so
  * scroll stays smooth where the classic 40x32 map had to stop.
  *
- * Size limits are the game's to choose; the engine imposes none. Two
- * practical notes: the map does not wrap — reading past any edge yields
- * tile 0 (transparent), so maps smaller than the screen compose cleanly
- * and the edges of the world show the backdrop. And on the Next the
- * array must live in flat CPU RAM (the engine reads it through a
- * pointer); a 64x64 world costs 8K, 128x128 costs 32K, anything larger
- * wants banked storage, which a later world extension will address.
+ * Worlds are any dimensions the game chooses, within one envelope:
+ * the camera is a byte (0..255), so worlds larger than 291x283 cells
+ * have far-edge strips no camera position can display (the camera
+ * pins at cell 255 and the window still shows through world cell
+ * 290 x 282). Two practical notes: the map does not wrap, so reading
+ * past any edge yields tile 0 (transparent); maps smaller than the
+ * screen compose cleanly and the edges of the world show the
+ * backdrop. And on the Next the array must live in flat CPU RAM (the
+ * engine reads it through a pointer); a 64x64 world costs 8K, 128x128
+ * costs 32K, anything larger wants banked storage, which a later
+ * world extension will address.
  * @{
  */
 /**
@@ -565,7 +572,8 @@ void atma_gfx_tilemap_scroll(i16 x, i16 y);
  * \param cells Row-major world entries, w*h values, never NULL unless
  *        detaching.
  * \param w World width in cells (the array's row stride). The camera
- *        clamps to w - ATMA_TILEMAP_VISIBLE_W.
+ *        clamps to w - ATMA_TILEMAP_VISIBLE_W, capped at 255 (see the
+ *        group note on world size).
  * \param h World height in cells; the camera clamps to
  *        h - ATMA_TILEMAP_VISIBLE_H the same way.
  * \param cam_col Camera column in world cells; clamped to the map.
@@ -580,8 +588,10 @@ void atma_gfx_tilemap_world_set(const u16 *cells, u16 w, u16 h,
  * Both backends move the view immediately: the streamed edge lands in
  * the ring before the visible core crosses it, so the hardware scroll
  * shows the new position this frame, mid-display without tearing.
- * The scroll offset of the classic API (atma_gfx_tilemap_scroll) moves
- * with the camera; read it back there.
+ * A diagonal step streams both edges the same way. While a world is
+ * attached, atma_gfx_tilemap_scroll routes here, converting its
+ * world-pixel position into the camera cell (see that function's
+ * remark).
  *
  * \param cam_col Camera column in world cells; clamped to the map.
  * \param cam_row Camera row in world cells; clamped to the map.

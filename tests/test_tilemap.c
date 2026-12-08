@@ -393,23 +393,162 @@ static void test_stream_known_value_moves_through_window(void)
     }
 }
 
-static void test_diagonal_and_jumps_repaint(void)
+static void test_diagonal_streams_jump_repaints(void)
 {
     world_attach(10, 10);
 
-    /* Diagonal step: repaint, never stream. */
+    /* Diagonal step: two streams (one column + one row), no repaint. */
     stream_calls = 0;
     repaint_calls = 0;
     atma_gfx_tilemap_world_scroll(11, 11);
-    CHECK(repaint_calls == 1);
-    CHECK(stream_calls == 0);
+    CHECK(repaint_calls == 0);
+    CHECK(stream_calls == ATMA_TILEMAP_H + ATMA_TILEMAP_W);
     check_window_matches_repaint(__LINE__);
 
     /* Multi-cell jump on one axis: repaint. */
     repaint_calls = 0;
+    stream_calls = 0;
     atma_gfx_tilemap_world_scroll(20, 11);
     CHECK(repaint_calls == 1);
+    CHECK(stream_calls == 0);
     check_window_matches_repaint(__LINE__);
+}
+
+/**
+ * Walk the camera diagonally across the world and back: every (1,1)
+ * and (-1,-1) step is two streams and the window must equal a
+ * straight repaint at every step, boundary reversals included.
+ */
+static void test_stream_diagonal_walk(void)
+{
+    i32 c;
+    i32 r;
+
+    world_attach(20, 20);
+
+    for (c = 20, r = 20; c < 30; ++c, ++r) {
+        int before = repaint_calls;
+        atma_gfx_tilemap_world_scroll((u8)(c + 1), (u8)(r + 1));
+        if (repaint_calls != before) {
+            ++harness_failed;
+            fprintf(stderr, "FAIL %s:%d: diagonal step repainted\n",
+                    __FILE__, __LINE__);
+            return;
+        }
+        check_window_matches_repaint(__LINE__);
+    }
+    CHECK(atma_tilemap_world_cam_col() == 30);
+    CHECK(atma_tilemap_world_cam_row() == 30);
+
+    for (c = 30, r = 30; c > 20; --c, --r) {
+        int before = repaint_calls;
+        atma_gfx_tilemap_world_scroll((u8)(c - 1), (u8)(r - 1));
+        if (repaint_calls != before) {
+            ++harness_failed;
+            fprintf(stderr, "FAIL %s:%d: reverse diagonal step repainted\n",
+                    __FILE__, __LINE__);
+            return;
+        }
+        check_window_matches_repaint(__LINE__);
+    }
+    CHECK(atma_tilemap_world_cam_col() == 20);
+    CHECK(atma_tilemap_world_cam_row() == 20);
+}
+
+/**
+ * The classic scroll request in world mode (atma_tilemap_scroll_world,
+ * the policy every backend routes through): an absolute camera
+ * position in world pixels.
+ */
+static void test_scroll_world_absolute_pixels(void)
+{
+    world_attach(10, 20);
+
+    /* On-cell positions land exactly; a multi-cell move repaints. */
+    repaint_calls = 0;
+    stream_calls = 0;
+    atma_tilemap_scroll_world(16 * 8, 24 * 8);
+    CHECK(atma_tilemap_world_cam_col() == 16);
+    CHECK(atma_tilemap_world_cam_row() == 24);
+    CHECK(repaint_calls == 1);
+    check_window_matches_repaint(__LINE__);
+
+    /* One cell right: stream, not repaint. */
+    repaint_calls = 0;
+    stream_calls = 0;
+    atma_tilemap_scroll_world(17 * 8, 24 * 8);
+    CHECK(atma_tilemap_world_cam_col() == 17);
+    CHECK(repaint_calls == 0);
+    CHECK(stream_calls == ATMA_TILEMAP_H);
+    check_window_matches_repaint(__LINE__);
+
+    /* Sub-cell remainders discard: +7 px stays on the same cell and
+     * moves nothing. */
+    repaint_calls = 0;
+    stream_calls = 0;
+    atma_tilemap_scroll_world(17 * 8 + 7, 24 * 8 + 7);
+    CHECK(atma_tilemap_world_cam_col() == 17);
+    CHECK(atma_tilemap_world_cam_row() == 24);
+    CHECK(repaint_calls == 0);
+    CHECK(stream_calls == 0);
+}
+
+static void test_scroll_world_clamps_at_edges(void)
+{
+    world_attach(5, 5);
+
+    /* Negative pixels clamp to the origin: no wrap, no mod-256
+     * truncation, the camera never leaves the map. */
+    repaint_calls = 0;
+    atma_tilemap_scroll_world(-8, -100);
+    CHECK(atma_tilemap_world_cam_col() == 0);
+    CHECK(atma_tilemap_world_cam_row() == 0);
+    check_window_matches_repaint(__LINE__);
+
+    /* Far overshoot: the camera rides the far edge. */
+    repaint_calls = 0;
+    atma_tilemap_scroll_world(3000, 3000);
+    CHECK(atma_tilemap_world_cam_col()
+          == TEST_WORLD_W - ATMA_TILEMAP_VISIBLE_W);
+    CHECK(atma_tilemap_world_cam_row()
+          == TEST_WORLD_H - ATMA_TILEMAP_VISIBLE_H);
+    check_window_matches_repaint(__LINE__);
+}
+
+static void test_scroll_world_camera_byte_ceiling(void)
+{
+    /* A world wider than the camera's byte reach: the camera pins at
+     * 255 (the documented ceiling; columns past 290 never display).
+     * The clamp must cap, not wrap mod 256. */
+    static u16 wide[300 * 32];
+    u16 i;
+
+    for (i = 0; i < 300 * 32; ++i) wide[i] = 0x0042;
+
+    repaint_calls = 0;
+    atma_gfx_tilemap_world_set(wide, 300, 32, 0, 0);
+    CHECK(atma_tilemap_world_cam_col() == 0);
+    CHECK(repaint_calls == 1);
+
+    atma_tilemap_scroll_world(280 * 8, 0);  /* cell 280, past the cap */
+    CHECK(atma_tilemap_world_cam_col() == 255);
+    CHECK(atma_tilemap_world_cam_row() == 0);
+    CHECK(repaint_calls == 2); /* attach + the clamped jump */
+}
+
+static void test_scroll_world_without_world_is_noop(void)
+{
+    /* Detached: the policy call does nothing, no crash. */
+    world_attach(0, 0);
+    atma_gfx_tilemap_world_set(0, 0, 0, 5, 5);
+
+    repaint_calls = 0;
+    stream_calls = 0;
+    scroll_calls = 0;
+    atma_tilemap_scroll_world(64, 64);
+    CHECK(repaint_calls == 0);
+    CHECK(stream_calls == 0);
+    CHECK(scroll_calls == 0);
 }
 
 static void test_stream_scrolls_follow_head(void)
@@ -453,7 +592,12 @@ int main(void)
     test_stream_at_world_edge_stays_correct();
     test_stream_overshoot_clamp_repaints();
     test_stream_known_value_moves_through_window();
-    test_diagonal_and_jumps_repaint();
+    test_diagonal_streams_jump_repaints();
+    test_stream_diagonal_walk();
+    test_scroll_world_absolute_pixels();
+    test_scroll_world_clamps_at_edges();
+    test_scroll_world_camera_byte_ceiling();
+    test_scroll_world_without_world_is_noop();
     test_stream_scrolls_follow_head();
     TEST_MAIN_END();
 }

@@ -833,17 +833,11 @@ static u16 tilemap_wrap_scroll(i16 value, u16 extent)
 
 void atma_gfx_tilemap_scroll(i16 x, i16 y)
 {
-    /* With a world attached, the scroll offset belongs to the camera:
-     * apply the request to it, matching the host backend. The wrap
-     * makes free scrolling around the attach point compose the same on
-     * both backends; repaint clamps at the map edge. */
+    /* With a world attached, the request addresses the camera; core
+     * owns that policy (atma_tilemap_scroll_world) so this backend
+     * and the host route it identically. */
     if (atma_tilemap_world_cells()) {
-        i32 cx = (i32)atma_tilemap_world_cam_col();
-        i32 cy = (i32)atma_tilemap_world_cam_row();
-
-        atma_gfx_tilemap_world_scroll(
-            (u8)(cx + tilemap_wrap_scroll(x, ATMA_TILEMAP_W * 8)),
-            (u8)(cy + tilemap_wrap_scroll(y, ATMA_TILEMAP_H * 8)));
+        atma_tilemap_scroll_world(x, y);
         return;
     }
 

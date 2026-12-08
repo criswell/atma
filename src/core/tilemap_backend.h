@@ -70,6 +70,23 @@ void atma_tilemap_backend_stream_cell(u8 map_col, u8 map_row, u16 entry);
  */
 void atma_tilemap_backend_scroll_hw(u16 px_x, u16 px_y);
 
+/**
+ * \brief Apply a classic atma_gfx_tilemap_scroll request to the world.
+ *
+ * Core-side policy for the classic scroll call while a world is
+ * attached, so every backend routes the request through the same
+ * code instead of duplicating it. The request is an absolute camera
+ * position in world pixels: the camera lands on the cell containing
+ * world pixel (x, y). Sub-cell remainders are discarded (the camera
+ * moves in whole cells); positions off any edge clamp there, exactly
+ * like atma_gfx_tilemap_world_scroll. No-op without an attached
+ * world.
+ *
+ * \param x Camera position in world pixels, X axis.
+ * \param y Camera position in world pixels, Y axis.
+ */
+void atma_tilemap_scroll_world(i16 x, i16 y);
+
 /** \brief The attached world map (NULL when detached). */
 const u16 *atma_tilemap_world_cells(void);
 
