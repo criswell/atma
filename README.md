@@ -134,3 +134,20 @@ frontmatter so summaries containing a colon stay valid YAML.
 ```
 make GAME_DIR=demo run
 ```
+
+# GAMES
+
+A game is any directory of `.c` files handed to `GAME_DIR`. Sources are
+picked up from the game's top level and from a `src/` subdirectory, so a
+game can grow modules by dropping files into `src/` without touching the
+Makefile. Headers resolve by bare name from either level. Build and run
+a game from a sibling checkout:
+
+```
+make PLATFORM=host GAME_DIR=../rogues_soul/game
+make PLATFORM=zxn GAME_DIR=../rogues_soul/game
+```
+
+The artifact name follows `GAME_DIR`'s basename unless `GAME_NAME`
+overrides it (see the Makefile header).
+

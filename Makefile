@@ -6,6 +6,10 @@
 # to the build. host builds natively with gcc; zxn needs the z88dk toolchain.
 
 # GAME_DIR picks the program to build (default game; try GAME_DIR=demo).
+# Game sources are the .c files at GAME_DIR's top level plus any in
+# GAME_DIR/src/, so a game can grow modules by dropping files into src/
+# without touching this file. Headers resolve by bare name from either
+# level.
 # GAME_NAME names the built artifact (default: GAME_DIR's basename, so
 # GAME_DIR=../atma-scratch/fire_palette yields fire_palette.nex). Override
 # it when the directory name is wrong for the SD card or for distribution,
@@ -19,20 +23,25 @@ GAME_NAME ?= $(notdir $(patsubst %/,%,$(GAME_DIR)))
 # Typo guards. make silently ignores unknown variables, so a misspelled
 # GAME_* assignment quietly builds the default program instead
 # (GAME_IDIR=demo once built `game` and looked like a black-screen bug).
-# Catch both a misspelled GAME_* variable and a GAME_DIR with no sources.
 UNKNOWN_GAME_VARS := $(filter-out GAME_DIR GAME_NAME,$(filter GAME_%,$(.VARIABLES)))
 ifneq ($(UNKNOWN_GAME_VARS),)
 $(error Unknown variable: $(UNKNOWN_GAME_VARS). make ignores unknown variables. Did you mean GAME_DIR? GAME_DIR is currently '$(GAME_DIR)')
-endif
-ifeq ($(wildcard $(GAME_DIR)/*.c),)
-$(error GAME_DIR '$(GAME_DIR)' contains no .c files. Dirs with sources: $(foreach d,$(wildcard */),$(if $(wildcard $(d)*.c),$(d))))
 endif
 
 BUILD    := build/$(PLATFORM)/$(notdir $(GAME_DIR))
 CORE     := $(wildcard src/core/*.c)
 PLAT     := $(wildcard src/platform/$(PLATFORM)/*.c)
-GAME     := $(wildcard $(GAME_DIR)/*.c)
+# Game sources: top-level .c files plus the game's src/ subdirectory,
+# so a game can grow modules without touching the engine.
+GAME     := $(wildcard $(GAME_DIR)/*.c) $(wildcard $(GAME_DIR)/src/*.c)
 SRCS     := $(CORE) $(PLAT) $(GAME)
+# Guard: check $(strip $(GAME)) because the two wildcard calls resolve to
+# a single space (not empty) when nothing matches, so a bare $(GAME) test
+# misses. Stripping makes "no sources" fire the clean error, and a game
+# living entirely in src/ passes.
+ifeq ($(strip $(GAME)),)
+$(error GAME_DIR '$(GAME_DIR)' contains no .c files. Dirs with sources: $(foreach d,$(wildcard */),$(if $(wildcard $(d)*.c),$(d))))
+endif
 
 ifeq ($(PLATFORM),host)
 # Native build: run and debug the same engine the retro targets will use.
@@ -45,7 +54,9 @@ SDL_CFLAGS = $(shell pkg-config --cflags sdl3)
 SDL_LIBS = $(shell pkg-config --libs sdl3)
 # CFLAGS/LIBS are recursive too: a := here would expand $(SDL_*) at parse
 # time and drag the pkg-config calls back to every make run.
-CFLAGS  = -std=c99 -Wall -Wextra -Iinclude -DATMA_PLATFORM_HOST $(SDL_CFLAGS)
+# The -I pair after -Iinclude lets game headers resolve by bare name from
+# either the game's top level or its src/ subdirectory.
+CFLAGS  = -std=c99 -Wall -Wextra -Iinclude -I$(GAME_DIR) -I$(GAME_DIR)/src -DATMA_PLATFORM_HOST $(SDL_CFLAGS)
 LIBS    = $(SDL_LIBS)
 TARGET  := $(BUILD)/$(GAME_NAME)
 $(TARGET): $(SRCS)
@@ -57,7 +68,7 @@ else ifeq ($(PLATFORM),zxn)
 # directly, so no sprite library joins the link; the remaining planned
 # library is vt_sound, when the sound backend stops being a stub.
 CC      := zcc
-CFLAGS  := +zxn -vn -SO3 --opt-code-size -clib=sdcc_iy -Iinclude -DATMA_PLATFORM_ZXN
+CFLAGS  := +zxn -vn -SO3 --opt-code-size -clib=sdcc_iy -Iinclude -I$(GAME_DIR) -I$(GAME_DIR)/src -DATMA_PLATFORM_ZXN
 TARGET  := $(BUILD)/$(GAME_NAME).nex
 $(TARGET): $(SRCS)
 	@mkdir -p $(BUILD)
