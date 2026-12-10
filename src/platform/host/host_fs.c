@@ -73,3 +73,22 @@ u32 atma_fs_size(atma_file *f)
 
     return (u32)end;
 }
+
+u32 atma_fs_read(atma_file *f, void *dst, u32 bytes)
+{
+    if (!f || !dst || !bytes) return 0;
+    return (u32)fread(dst, 1, bytes, f->stream);
+}
+
+u32 atma_fs_write(atma_file *f, const void *src, u32 bytes)
+{
+    if (!f || !src || !bytes) return 0;
+    return (u32)fwrite(src, 1, bytes, f->stream);
+}
+
+void atma_fs_close(atma_file *f)
+{
+    if (!f) return;
+    fclose(f->stream);
+    free(f);
+}
