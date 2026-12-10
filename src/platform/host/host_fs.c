@@ -32,9 +32,9 @@ atma_file *atma_fs_open(const char *path, atma_fs_mode mode)
     if (!path) return NULL;
 
     switch (mode) {
-    case ATMA_FS_READ:  fmode = "rb"; break;
-    case ATMA_FS_WRITE: fmode = "wb"; break;
-    default: return NULL;
+        case ATMA_FS_READ:  fmode = "rb"; break;
+        case ATMA_FS_WRITE: fmode = "wb"; break;
+        default: return NULL;
     }
 
     file = malloc(sizeof *file);
