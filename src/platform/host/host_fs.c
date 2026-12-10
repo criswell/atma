@@ -74,10 +74,23 @@ u32 atma_fs_size(atma_file *f)
     return (u32)end;
 }
 
-u32 atma_fs_read(atma_file *f, void *dst, u32 bytes)
+atma_fs_result atma_fs_read(
+    atma_file *f, void *dst, u32 bytes, u32 *bytes_read)
 {
-    if (!f || !dst || !bytes) return 0;
-    return (u32)fread(dst, 1, bytes, f->stream);
+    size_t count;
+
+    if (!bytes_read) return ATMA_FS_ERROR;
+    *bytes_read = 0;
+
+    if (!f || (!dst && bytes != 0)) return ATMA_FS_ERROR;
+    if (bytes == 0) return ATMA_FS_OK;
+
+    count = fread(dst, 1, bytes, f->stream);
+    *bytes_read = (u32)count;
+
+    if (ferror(f->stream)) return ATMA_FS_ERROR;
+    if (feof(f->stream)) return ATMA_FS_EOF;
+    return ATMA_FS_OK;
 }
 
 u32 atma_fs_write(atma_file *f, const void *src, u32 bytes)

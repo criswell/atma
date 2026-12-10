@@ -34,6 +34,13 @@ typedef enum {
                          *   opened. */
 } atma_fs_mode;
 
+/** \brief Result of a read or write operation. */
+typedef enum {
+    ATMA_FS_OK,
+    ATMA_FS_EOF,
+    ATMA_FS_ERROR
+} atma_fs_result;
+
 /**
  * \brief Open a file in the given access mode.
  *
@@ -56,17 +63,19 @@ u32 atma_fs_size(atma_file *f);
 /**
  * \brief Read bytes from a file.
  *
- * Reads up to \p bytes from the file into \p dst. Returns the number
- * of bytes actually read, which is less than \p bytes only when the
- * read reaches the end of the file. Returns 0 if the file is NULL or
- * the read fails.
- *
+ * Reads up to \p bytes from the file into \p dst. Returns the number of
+ * bytes actually read, which may be less than \p bytes if the end of
+ * the file is reached. Returns 0 if the file is NULL or the read fails.
  * \param f Pointer to an open file.
- * \param dst Destination buffer for the read bytes.
+ * \param dst Destination buffer for the bytes read.
  * \param bytes Number of bytes to read from the file.
- * \return Number of bytes actually read, or 0 on error.
+ * \param bytes_read Pointer to a variable to receive the number of bytes
+ *                   actually read. May be NULL if the caller does not
+ *                   need this information.
+ * \return Result of the read operation: ATMA_FS_OK, ATMA_FS_EOF, or ATMA_FS_ERROR.
  */
-u32 atma_fs_read(atma_file *f, void *dst, u32 bytes);
+ atma_fs_result atma_fs_read(
+    atma_file *f, void *dst, u32 bytes, u32 *bytes_read);
 
 /**
  * \brief Write bytes to a file.
