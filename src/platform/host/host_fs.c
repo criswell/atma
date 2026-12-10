@@ -48,3 +48,28 @@ atma_file *atma_fs_open(const char *path, atma_fs_mode mode)
 
     return file;
 }
+
+u32 atma_fs_size(atma_file *f)
+{
+    long position;
+    long end;
+
+    if (!f) return 0;
+
+    position = ftell(f->stream);
+    if (position < 0) return 0;
+
+    if (fseek(f->stream, 0, SEEK_END) != 0) {
+        (void)fseek(f->stream, position, SEEK_SET);
+        return 0;
+    }
+
+    end = ftell(f->stream);
+    if (fseek(f->stream, position, SEEK_SET) != 0) return 0;
+
+    /* ftell returns a long, but the API returns a u32. Clamp to 0 if the
+     * file is larger than 4 GiB, which is not supported by the engine. */
+    if (end < 0 || (unsigned long)end > (unsigned long)(u32)-1) return 0;
+
+    return (u32)end;
+}
