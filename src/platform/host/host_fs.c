@@ -4,15 +4,14 @@
 
 /**
  * \file host_fs.c
- * \brief Host filesystem seam: reading and writing whole game files.
+ * \brief Host filesystem backend: stdio under the atma_fs seam.
  * \ingroup fs
  *
- * The host backend uses stdio to read and write files in the game's data
- * root. The Next backend uses esxDOS. The game names files by a path that
- * is resolved against the data root (see the data-root notes in the design
- * doc); the backend opens, transfers bytes and closes. There is no virtual
- * filesystem, no directory listing and no path machinery beyond that: V1 is
- * the five calls a level loader and a save system need.
+ * Paths go to fopen unchanged: on host the data root is the process
+ * working directory (see the fs module comment in atma/fs.h). Reads
+ * surface stdio's short-read states as the atma_fs_result trio; the
+ * EOF and error flags are stdio-sticky and stay sticky through this
+ * seam, which the header documents as contract.
  */
 
 #include <stdio.h>
@@ -20,6 +19,7 @@
 
 #include "atma/fs.h"
 
+/** Backend-private state for one open file. */
 struct atma_file {
     FILE *stream;
 };
@@ -69,7 +69,7 @@ u32 atma_fs_size(atma_file *f)
 
     /* ftell returns a long, but the API returns a u32. Clamp to 0 if the
      * file is larger than 4 GiB, which is not supported by the engine. */
-    if (end < 0 || (unsigned long)end > (unsigned long)(u32)-1) return 0;
+    if (end < 0 || (unsigned long)end > (unsigned long)UINT32_MAX) return 0;
 
     return (u32)end;
 }
