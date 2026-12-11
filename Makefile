@@ -96,6 +96,9 @@ test:
 	$(TEST_CC) $(TEST_CFLAGS) tests/test_tilemap.c src/core/tilemap.c \
 	  -o $(TEST_BIN)_tilemap
 	$(TEST_BIN)_tilemap
+	$(TEST_CC) $(TEST_CFLAGS) tests/test_fs.c src/platform/host/host_fs.c \
+	  -o $(TEST_BIN)_fs
+	$(TEST_BIN)_fs
 
 # Emulator used by `make PLATFORM=zxn run`: EMU=mame (default; the wiki's
 # recommendation and the one whose layer rendering matches the hardware) or
